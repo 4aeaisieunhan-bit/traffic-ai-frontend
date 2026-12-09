@@ -25,7 +25,11 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       const isAuthEndpoint = req.url.startsWith(`${environment.apiUrl}/auth/login`);
       if (isApi && err.status === 401 && !isAuthEndpoint) {
         auth.clearSession();
-        router.navigate(['/login'], { queryParams: { expired: 1, returnUrl: router.url } });
+        // Đang điều hướng (VD mở thẳng /admin/violations/5 khi token đã hết hạn: guard gọi /auth/me) thì router.url
+        // vẫn là trang cũ ('/' lúc vừa tải trang) -> lấy đích của lần điều hướng đó làm returnUrl.
+        const nav = router.currentNavigation();
+        const returnUrl = nav ? router.serializeUrl(nav.finalUrl ?? nav.extractedUrl) : router.url;
+        router.navigate(['/login'], { queryParams: { expired: 1, returnUrl } });
       }
       return throwError(() => err);
     }),

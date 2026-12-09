@@ -77,7 +77,8 @@
       <div class="stage-wrap">
         @if (imageUrl) {
           <div #stage class="stage" [class.grid]="showGrid" [class.closable]="nearFirst" [class.locked]="zoneLocked"
-               (pointermove)="onPointerMove($event)" (pointerleave)="onPointerLeave()" (click)="onStageClick($event)">
+               (pointerdown)="onStagePointerDown()" (pointermove)="onPointerMove($event)" (pointerleave)="onPointerLeave()"
+               (click)="onStageClick($event)">
             <img [src]="imageUrl" alt="Khung hình camera" draggable="false" />
 
             @for (s of [scanId]; track s) { <div class="scan"></div> }

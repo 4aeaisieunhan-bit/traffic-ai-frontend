@@ -128,8 +128,12 @@ export class AnalysisSessionService {
     });
   }
 
+  /** Còn huỷ được việc tải lên: tải lên 100% thì máy chủ đã nhận đủ file và đang tạo tác vụ — ngắt kết nối lúc này
+   *  không dừng được máy chủ, tác vụ vẫn chạy trong khi giao diện báo đã huỷ. Đợi tác vụ hiện ra rồi "Hủy phân tích". */
+  readonly canCancelUpload = computed(() => this.phase() === 'uploading' && this.uploadPercent() < 100);
+
   cancelUpload(): void {
-    if (this.phase() !== 'uploading') return;
+    if (!this.canCancelUpload()) return;
     this.uploadSub?.unsubscribe();
     this.phase.set('idle');
     this.uploadPercent.set(0);

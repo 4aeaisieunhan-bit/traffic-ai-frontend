@@ -346,6 +346,13 @@ export class ZoneEditor implements OnInit, OnDestroy {
     return ZONE_DEFS.some((d) => this.zones[d.key].length > 0);
   }
 
+  /** Nhấn chuột xuống chỗ trống của khung vẽ (nhấn lên đỉnh thì onVertexDown chặn lan truyền, không tới đây).
+   *  Xoá cờ chặn click còn sót: kéo đỉnh rồi thả chuột NGOÀI khung vẽ thì click không về khung vẽ để tự xoá cờ,
+   *  lần bấm đặt điểm kế tiếp sẽ bị nuốt mất. */
+  onStagePointerDown(): void {
+    this.suppressClick = false;
+  }
+
   onStageClick(e: MouseEvent): void {
     if (this.suppressClick) {
       this.suppressClick = false;
@@ -508,7 +515,9 @@ export class ZoneEditor implements OnInit, OnDestroy {
           this.saved.emit(loc);
           return;
         }
-        this.successMessage = 'Đã lưu, áp dụng cho các lần phân tích video tiếp theo của địa điểm này';
+        // Trang Phân tích video luôn bắt vẽ lại vùng trên khung hình của từng video (video-analysis.ts needsZones)
+        this.successMessage = 'Đã lưu vùng của địa điểm. Khi phân tích, trang Phân tích video vẫn yêu cầu vẽ vùng '
+          + 'trên khung hình của chính video được chọn';
         this.cdr.markForCheck();
       },
       error: (err) => {

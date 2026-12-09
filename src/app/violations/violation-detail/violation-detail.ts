@@ -1,4 +1,5 @@
-import { ChangeDetectorRef, Component, OnInit, computed, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, OnInit, computed, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -8,6 +9,7 @@ import {
 } from '../../core/services/violation.service';
 import { PctPipe } from '../../core/pipes/pct.pipe';
 import { MediaService } from '../../core/services/media.service';
+import { apiErrorMessage } from '../../core/services/location.service';
 import { environment } from '../../../environments/environment';
 
 @Component({
@@ -21,6 +23,7 @@ export class ViolationDetail implements OnInit {
   private route = inject(ActivatedRoute);
   private violationService = inject(ViolationService);
   private cdr = inject(ChangeDetectorRef);
+  private destroyRef = inject(DestroyRef);
   staticUrl = environment.staticUrl;
   /** Mở / tải ảnh gốc qua blob (link thẳng tới backend bị 401 khi frontend và backend khác tên miền). */
   readonly media = inject(MediaService);
@@ -30,11 +33,12 @@ export class ViolationDetail implements OnInit {
   isAdmin = computed(() => this.auth.currentUser()?.role === 'admin');
   deleting = false;
 
-  violationId = 1;
+  violationId = 0;
   violation: ViolationItem | null = null;
   reviews: ViolationReview[] = [];
   reviewNote = '';
   loading = true;
+  loadError = '';
   actionMessage = '';
 
   // ── Sửa thông tin hồ sơ (khi AI đọc sai biển số, nhận sai loại xe / hành vi) ──
@@ -106,6 +110,7 @@ export class ViolationDetail implements OnInit {
     this.editError = '';
     this.violationService.updateInfo(v.id, changes).subscribe({
       next: (updated) => {
+        if (updated.id !== this.violationId) return;   // đã chuyển sang hồ sơ khác
         this.violation = updated;
         this.savingEdit = false;
         this.editing = false;
@@ -140,25 +145,52 @@ export class ViolationDetail implements OnInit {
   }
 
   ngOnInit(): void {
-    const idParam = this.route.snapshot.paramMap.get('id');
-    if (idParam) {
-      this.violationId = parseInt(idParam, 10) || 1;
-    }
-    this.loadDetail();
+    // Theo dõi paramMap thay vì đọc snapshot 1 lần: Angular DÙNG LẠI component khi chỉ đổi :id
+    // (VD bấm thông báo của hồ sơ khác ngay trên trang này, hoặc Back/Forward giữa 2 hồ sơ).
+    this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      this.showRecord(Number(params.get('id')));
+    });
     this.loadViolationTypes();
   }
 
+  /** Chuyển sang hồ sơ khác: xoá trạng thái của hồ sơ cũ rồi tải hồ sơ mới. */
+  private showRecord(id: number): void {
+    this.violationId = id;
+    this.violation = null;
+    this.reviews = [];
+    this.reviewNote = '';
+    this.actionMessage = '';
+    this.editing = false;
+    this.editError = '';
+    this.deleting = false;
+    this.loadError = '';
+    if (!Number.isInteger(id) || id <= 0) {
+      this.loading = false;
+      this.loadError = 'Mã hồ sơ không hợp lệ';
+      this.cdr.markForCheck();
+      return;
+    }
+    this.loadDetail();
+  }
+
   loadDetail(): void {
+    const id = this.violationId;
     this.loading = true;
-    this.violationService.getViolationById(this.violationId).subscribe({
+    this.loadError = '';
+    this.violationService.getViolationById(id).subscribe({
       next: (data) => {
+        if (id !== this.violationId) return;          // kết quả của hồ sơ trước về muộn
         this.violation = data;
         this.loading = false;
         this.cdr.markForCheck();
       },
       error: (err) => {
+        if (id !== this.violationId) return;
         console.error('Lỗi tải chi tiết vi phạm:', err);
         this.loading = false;
+        this.loadError = err?.status === 404
+          ? 'Không tìm thấy hồ sơ vi phạm này (có thể đã bị xoá).'
+          : apiErrorMessage(err, 'Không tải được hồ sơ vi phạm');
         this.cdr.markForCheck();
       },
     });
@@ -166,8 +198,10 @@ export class ViolationDetail implements OnInit {
   }
 
   loadReviews(): void {
-    this.violationService.getReviews(this.violationId).subscribe({
+    const id = this.violationId;
+    this.violationService.getReviews(id).subscribe({
       next: (data) => {
+        if (id !== this.violationId) return;
         this.reviews = data;
         this.cdr.markForCheck();
       },
@@ -179,6 +213,7 @@ export class ViolationDetail implements OnInit {
     if (!this.violation) return;
     this.violationService.updateStatus(this.violation.id, newStatus, this.reviewNote.trim()).subscribe({
       next: (updated) => {
+        if (updated.id !== this.violationId) return;   // đã chuyển sang hồ sơ khác
         this.violation = updated;
         this.reviewNote = '';
         this.loadReviews();

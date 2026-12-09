@@ -56,9 +56,12 @@ export class Users implements OnInit {
     this.run(u, this.service.update(u.id, { is_active: !u.is_active }), `${action} tài khoản ${u.email} thành công`);
   }
 
-  setRole(u: AdminUser, role: UserRole): void {
+  setRole(u: AdminUser, select: HTMLSelectElement): void {
+    const role = select.value as UserRole;
     if (role === u.role) return;
-    this.run(u, this.service.update(u.id, { role }), `Đã đổi vai trò của ${u.email} thành ${ROLE_LABELS[role]}`);
+    // Lỗi -> đặt lại ô chọn: [value]="u.role" không đổi nên Angular không tự ghi lại giá trị cũ vào DOM
+    this.run(u, this.service.update(u.id, { role }), `Đã đổi vai trò của ${u.email} thành ${ROLE_LABELS[role]}`,
+      () => (select.value = u.role));
   }
 
   resetPassword(u: AdminUser): void {
@@ -79,7 +82,8 @@ export class Users implements OnInit {
     if (this.resetResult) navigator.clipboard?.writeText(this.resetResult.password).catch(() => undefined);
   }
 
-  private run(u: AdminUser, request: ReturnType<UserAdminService['update']>, success: string): void {
+  private run(u: AdminUser, request: ReturnType<UserAdminService['update']>, success: string,
+              onError?: () => void): void {
     this.clearMessages();
     this.busyId = u.id;
     request.subscribe({
@@ -88,7 +92,10 @@ export class Users implements OnInit {
         this.successMessage = success;
         this.load();
       },
-      error: (err) => this.fail(err, 'Thao tác thất bại'),
+      error: (err) => {
+        onError?.();
+        this.fail(err, 'Thao tác thất bại');
+      },
     });
   }
 

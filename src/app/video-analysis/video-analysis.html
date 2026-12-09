@@ -144,7 +144,10 @@
       </span>
       <div class="page-actions">
         @if (phase === 'uploading') {
-          <button class="btn btn-secondary" (click)="cancelUpload()">Hủy tải lên</button>
+          <button class="btn btn-secondary" (click)="cancelUpload()" [disabled]="!session.canCancelUpload()"
+                  [title]="session.canCancelUpload() ? '' : 'Máy chủ đã nhận đủ file và đang tạo tác vụ; đợi rồi bấm Hủy phân tích'">
+            Hủy tải lên
+          </button>
         }
         @if (phase === 'analyzing') {
           <button class="btn btn-secondary" (click)="cancelAnalysis()" [disabled]="cancelling">

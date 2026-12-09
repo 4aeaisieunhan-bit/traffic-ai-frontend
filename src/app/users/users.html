@@ -53,7 +53,7 @@
               </td>
               <td class="muted">{{ u.email }}</td>
               <td>
-                <select [value]="u.role" (change)="setRole(u, $any($event.target).value)"
+                <select #roleSelect [value]="u.role" (change)="setRole(u, roleSelect)"
                         [disabled]="isMe(u) || busyId === u.id" aria-label="Vai trò">
                   <option value="officer">{{ roleLabels.officer }}</option>
                   <option value="admin">{{ roleLabels.admin }}</option>

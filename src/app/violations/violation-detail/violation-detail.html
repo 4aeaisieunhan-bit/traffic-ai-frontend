@@ -1,3 +1,14 @@
+@if (!violation) {
+  <div class="detail-page">
+    <a class="back-link" routerLink="/admin/violations"><i class="bi bi-arrow-left"></i> Danh sách vi phạm</a>
+    @if (loadError) {
+      <div class="inline-alert" role="alert"><i class="bi bi-exclamation-circle"></i> {{ loadError }}</div>
+    } @else {
+      <div class="empty-state">Đang tải hồ sơ</div>
+    }
+  </div>
+}
+
 <div class="detail-page" *ngIf="violation">
 
   <a class="back-link" routerLink="/admin/violations"><i class="bi bi-arrow-left"></i> Danh sách vi phạm</a>
