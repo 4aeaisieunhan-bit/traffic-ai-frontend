@@ -1,9 +1,11 @@
-import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ViolationService, ViolationItem, ViolationSummaryCounts } from '../core/services/violation.service';
 import { PctPipe } from '../core/pipes/pct.pipe';
+import { AuthService } from '../core/services/auth.services';
+import { apiErrorMessage } from '../core/services/location.service';
 import { environment } from '../../environments/environment';
 
 @Component({
@@ -18,6 +20,10 @@ export class Violations implements OnInit {
   // App chạy zoneless nên phải báo Angular cập nhật view sau mỗi callback bất đồng bộ
   private cdr = inject(ChangeDetectorRef);
   staticUrl = environment.staticUrl;
+  private auth = inject(AuthService);
+  readonly isAdmin = computed(() => this.auth.currentUser()?.role === 'admin');
+  deletingId: number | null = null;
+  successMessage = '';
 
   violations: ViolationItem[] = [];
   summary: ViolationSummaryCounts = {
@@ -97,6 +103,30 @@ export class Violations implements OnInit {
       });
   }
 
+  /** Xoá 1 hồ sơ vi phạm ngay trong danh sách (quản trị viên). */
+  deleteViolation(item: ViolationItem): void {
+    if (!this.isAdmin() || this.deletingId !== null) return;
+    if (!confirm(`Xoá hồ sơ vi phạm ${item.violation_code} (biển số ${item.license_plate})? Ảnh bằng chứng cũng bị xoá.`)) return;
+    this.deletingId = item.id;
+    this.exportError = '';
+    this.violationService.deleteViolation(item.id).subscribe({
+      next: () => {
+        this.deletingId = null;
+        this.successMessage = `Đã xoá hồ sơ vi phạm ${item.violation_code}.`;
+        setTimeout(() => { this.successMessage = ''; this.cdr.markForCheck(); }, 4000);
+        // Xoá dòng cuối cùng của trang -> lùi về trang trước
+        if (this.violations.length === 1 && this.currentPage > 1) this.currentPage--;
+        this.loadCounts();
+        this.loadViolations();
+      },
+      error: (err) => {
+        this.deletingId = null;
+        this.exportError = apiErrorMessage(err, 'Không xoá được hồ sơ vi phạm');
+        this.cdr.markForCheck();
+      },
+    });
+  }
+
   onSearch(): void {
     this.currentPage = 1;
     this.loadViolations();
@@ -116,6 +146,11 @@ export class Violations implements OnInit {
   /** Xuất báo cáo Excel / PDF theo đúng bộ lọc đang chọn. */
   exportReport(format: 'xlsx' | 'pdf'): void {
     if (this.exporting) return;
+    if (this.selectedStatus === 'Từ chối') {
+      this.exportError = 'Hồ sơ đã từ chối không được đưa vào báo cáo. Chọn trạng thái khác rồi xuất lại.';
+      this.cdr.markForCheck();
+      return;
+    }
     this.exporting = format;
     this.exportError = '';
     this.violationService.exportReport(format, this.currentFilter()).subscribe({

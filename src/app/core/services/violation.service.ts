@@ -31,17 +31,13 @@ export interface ViolationItem {
   confidence_vehicle: number | null;
   confidence_light: number | null;
   confidence_plate: number | null;
-  confidence_violation: number | null;
   status: ViolationStatus;
   evidence_image: string | null;
   plate_crop_image: string | null;
-  /** Ảnh cận cảnh người vi phạm (lỗi không đội mũ), đầu được khoanh đỏ */
+  /** Ảnh cận cảnh xe + người lái vi phạm, cắt lúc hệ thống kết luận vi phạm */
   subject_crop_image?: string | null;
   created_at: string;
 }
-
-/** Lý do từ chối có mã: người lái có đội mũ, AI nhận nhầm thành "không đội mũ". */
-export const REJECT_HAS_HELMET = 'has_helmet';
 
 /** Bộ lọc danh sách / báo cáo vi phạm. */
 export interface ViolationFilter {
@@ -60,6 +56,14 @@ export interface ViolationReview {
   note: string | null;
   reviewer_name: string | null;
   reviewed_at: string;
+}
+
+export interface ViolationInfoUpdate {
+  license_plate?: string;
+  vehicle_type?: string | null;
+  vehicle_color?: string | null;
+  violation_type_id?: number;
+  note?: string | null;
 }
 
 export interface ViolationFilterOptions {
@@ -133,10 +137,13 @@ export class ViolationService {
     return this.http.delete<void>(`${this.apiUrl}/${id}`);
   }
 
-  updateStatus(id: number, status: ViolationStatus, note?: string, reasonCode?: string): Observable<ViolationItem> {
-    return this.http.patch<ViolationItem>(`${this.apiUrl}/${id}/status`, {
-      status, note: note || null, reason_code: reasonCode || null,
-    });
+  /** Sửa thông tin hồ sơ (biển số, loại xe, màu xe, loại vi phạm); mỗi lần sửa được ghi vào lịch sử. */
+  updateInfo(id: number, changes: ViolationInfoUpdate): Observable<ViolationItem> {
+    return this.http.patch<ViolationItem>(`${this.apiUrl}/${id}`, changes);
+  }
+
+  updateStatus(id: number, status: ViolationStatus, note?: string): Observable<ViolationItem> {
+    return this.http.patch<ViolationItem>(`${this.apiUrl}/${id}/status`, { status, note: note || null });
   }
 
   getReviews(id: number): Observable<ViolationReview[]> {

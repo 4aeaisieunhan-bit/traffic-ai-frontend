@@ -59,13 +59,12 @@
         @if (violation.subject_crop_image) {
           <div class="crop-item">
             <button type="button" class="crop-subject" title="Mở ảnh gốc" (click)="media.open(violation.subject_crop_image)">
-              <img [src]="staticUrl + violation.subject_crop_image" alt="Ảnh cận cảnh người vi phạm" />
+              <img [src]="staticUrl + violation.subject_crop_image" alt="Ảnh cận cảnh xe vi phạm" />
             </button>
             <div class="crop-info">
-              <span class="crop-title">Ảnh cận cảnh người vi phạm</span>
-              <p>Phần đầu không đội mũ được khoanh lại, cắt từ khung hình lúc hệ thống kết luận vi phạm</p>
+              <span class="crop-title">Ảnh cận cảnh xe vi phạm</span>
+              <p>Xe và người lái, cắt từ khung hình lúc hệ thống kết luận vi phạm</p>
               <div class="crop-meta">
-                <span>Độ tin cậy <strong class="mono-text">{{ violation.confidence_violation | pct }}</strong></span>
                 <button type="button" class="action-btn" (click)="media.download(violation.subject_crop_image)"><i class="bi bi-download"></i> Tải về</button>
               </div>
             </div>
@@ -90,7 +89,54 @@
     <div class="side-col">
       <!-- Phương tiện -->
       <section class="panel">
-        <div class="panel-header"><h3>Phương tiện</h3></div>
+        <div class="panel-header">
+          <h3>Phương tiện</h3>
+          @if (!editing) {
+            <button type="button" class="action-btn" (click)="startEdit()" title="Sửa khi AI đọc sai biển số, loại xe hoặc hành vi">
+              <i class="bi bi-pencil-square"></i> Sửa thông tin
+            </button>
+          }
+        </div>
+        @if (editing) {
+          <form class="edit-form" (ngSubmit)="saveEdit()" novalidate>
+            <label class="edit-field">
+              <span>Biển số <em>*</em></span>
+              <input type="text" name="license_plate" maxlength="50" [(ngModel)]="editForm.license_plate"
+                     class="mono-text" [disabled]="savingEdit" placeholder="VD: 30A-123.45" />
+            </label>
+            <label class="edit-field">
+              <span>Loại xe</span>
+              <input type="text" name="vehicle_type" maxlength="100" list="vehicle-type-options"
+                     [(ngModel)]="editForm.vehicle_type" [disabled]="savingEdit" placeholder="Chọn hoặc nhập" />
+              <datalist id="vehicle-type-options">
+                @for (t of vehicleTypeOptions; track t) { <option [value]="t"></option> }
+              </datalist>
+            </label>
+            <label class="edit-field">
+              <span>Màu xe</span>
+              <input type="text" name="vehicle_color" maxlength="50" [(ngModel)]="editForm.vehicle_color"
+                     [disabled]="savingEdit" placeholder="VD: Đen" />
+            </label>
+            <label class="edit-field">
+              <span>Hành vi vi phạm</span>
+              <select name="violation_type_id" [(ngModel)]="editForm.violation_type_id" [disabled]="savingEdit || !violationTypes.length">
+                @for (t of violationTypes; track t.id) { <option [ngValue]="t.id">{{ t.name }}</option> }
+              </select>
+            </label>
+            <label class="edit-field">
+              <span>Lý do sửa</span>
+              <input type="text" name="note" maxlength="300" [(ngModel)]="editForm.note" [disabled]="savingEdit"
+                     placeholder="VD: AI đọc sai biển số (không bắt buộc)" />
+            </label>
+            @if (editError) {
+              <div class="edit-error"><i class="bi bi-exclamation-circle"></i> {{ editError }}</div>
+            }
+            <div class="edit-actions">
+              <button type="button" class="btn btn-secondary" (click)="cancelEdit()" [disabled]="savingEdit">Hủy</button>
+              <button type="submit" class="btn btn-primary" [disabled]="savingEdit">{{ savingEdit ? 'Đang lưu' : 'Lưu thay đổi' }}</button>
+            </div>
+          </form>
+        } @else {
         <dl class="info-list">
           <div class="info-row"><dt>Biển số</dt><dd><span class="plate-tag plate-lg">{{ violation.license_plate }}</span></dd></div>
           <div class="info-row"><dt>Loại xe</dt><dd>{{ violation.vehicle_type || '—' }}</dd></div>
@@ -101,6 +147,7 @@
           <div class="info-row"><dt>Nguồn video</dt><dd>{{ violation.video_source || '—' }}</dd></div>
           <div class="info-row"><dt>Địa điểm</dt><dd>{{ violation.location || '—' }}</dd></div>
         </dl>
+        }
       </section>
 
       <!-- Độ tin cậy -->
@@ -115,7 +162,6 @@
           <div class="info-row"><dt>Nhận diện phương tiện</dt><dd class="mono-text">{{ violation.confidence_vehicle | pct }}</dd></div>
           <div class="info-row"><dt>Trạng thái đèn tín hiệu</dt><dd class="mono-text">{{ violation.confidence_light | pct }}</dd></div>
           <div class="info-row"><dt>Đọc biển số</dt><dd class="mono-text">{{ violation.confidence_plate | pct }}</dd></div>
-          <div class="info-row"><dt>Kết luận vi phạm</dt><dd class="mono-text">{{ violation.confidence_violation | pct }}</dd></div>
         </dl>
       </section>
     </div>
@@ -127,7 +173,7 @@
     <div class="panel-header">
       <div>
         <h3>Lịch sử duyệt</h3>
-        <p>Mỗi lần đổi trạng thái đều được ghi lại</p>
+        <p>Mỗi lần đổi trạng thái hoặc sửa thông tin đều được ghi lại</p>
       </div>
     </div>
     @if (reviews.length) {
@@ -136,7 +182,11 @@
           <li>
             <span class="review-time mono-text">{{ r.reviewed_at | date: 'dd/MM/yyyy HH:mm' }}</span>
             <span>
-              {{ r.old_status }} <i class="bi bi-arrow-right muted"></i> <strong>{{ r.new_status }}</strong>
+              @if (r.old_status === r.new_status) {
+                <strong><i class="bi bi-pencil-square muted"></i> Sửa thông tin</strong>
+              } @else {
+                {{ r.old_status }} <i class="bi bi-arrow-right muted"></i> <strong>{{ r.new_status }}</strong>
+              }
               @if (r.note) { <span class="muted"> · {{ r.note }}</span> }
               <span class="muted"> · {{ r.reviewer_name || 'Không rõ người duyệt' }}</span>
             </span>
@@ -158,12 +208,6 @@
   <!-- Thanh duyệt -->
   <div class="review-bar">
     <input type="text" [(ngModel)]="reviewNote" maxlength="500" placeholder="Ghi chú khi duyệt (không bắt buộc)" aria-label="Ghi chú khi duyệt" />
-    @if (isHelmetViolation) {
-      <button class="btn btn-secondary" (click)="updateStatus('Từ chối', rejectHasHelmet)"
-              title="Người lái thực ra có đội mũ, ví dụ mũ màu đen">
-        Có đội mũ (AI nhầm)
-      </button>
-    }
     <button class="btn btn-secondary reject-action" (click)="updateStatus('Từ chối')">Từ chối</button>
     <button class="btn btn-primary" (click)="updateStatus('Đã xác nhận')">Xác nhận vi phạm</button>
   </div>

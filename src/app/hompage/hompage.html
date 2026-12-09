@@ -28,8 +28,8 @@
       <div class="hero-text">
         <h1>Biến video camera ngã tư thành hồ sơ vi phạm có biển số</h1>
         <p class="hero-sub">
-          Hệ thống theo dõi quỹ đạo từng xe qua vạch dừng, đối chiếu với đèn tín hiệu,
-          phát hiện người không đội mũ bảo hiểm và đọc biển số để cán bộ duyệt
+          Hệ thống theo dõi từng xe qua vạch dừng và hướng xe đi ra, đối chiếu với đèn tín hiệu
+          để phát hiện xe vượt đèn đỏ và đọc biển số để cán bộ duyệt
         </p>
         <div class="hero-actions">
           <a routerLink="/login" class="hbtn hbtn-primary">Đăng nhập để phân tích</a>
@@ -63,7 +63,7 @@
         <li>
           <i class="bi bi-bezier2" aria-hidden="true"></i>
           <div>
-            <h3>Theo dõi quỹ đạo</h3>
+            <h3>Theo dõi từng xe</h3>
             <p>Mỗi xe có một mã theo dõi riêng, chỉ xe đi từ làn chờ qua vạch dừng mới được xét</p>
           </div>
         </li>
@@ -71,14 +71,7 @@
           <i class="bi bi-stoplights" aria-hidden="true"></i>
           <div>
             <h3>Vượt đèn đỏ</h3>
-            <p>Đối chiếu hướng đi thẳng, rẽ trái, rẽ phải với đèn và mũi tên tại lúc xe qua vạch</p>
-          </div>
-        </li>
-        <li>
-          <i class="bi bi-person-exclamation" aria-hidden="true"></i>
-          <div>
-            <h3>Không đội mũ bảo hiểm</h3>
-            <p>Chỉ kết luận khi thấy rõ đầu trần ở nhiều khung hình, tránh nhầm mũ màu tối</p>
+            <p>Hướng đi xác định theo vùng ra vẽ sẵn cho từng camera, đối chiếu với đèn và mũi tên tại lúc xe qua vạch</p>
           </div>
         </li>
         <li>
@@ -113,7 +106,7 @@
         <li class="step-stop">
           <span class="step-no mono">03</span>
           <h3>Xác định vi phạm</h3>
-          <p>Xe qua vạch dừng khi đèn đỏ, hoặc người lái không đội mũ</p>
+          <p>Xe qua vạch dừng khi đèn đỏ, đi thẳng hoặc rẽ sai tín hiệu</p>
         </li>
         <li>
           <span class="step-no mono">04</span>

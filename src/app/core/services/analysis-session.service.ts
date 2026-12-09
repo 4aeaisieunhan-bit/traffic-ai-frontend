@@ -12,6 +12,9 @@ import { environment } from '../../../environments/environment';
 export type AnalysisPhase = 'idle' | 'uploading' | 'analyzing' | 'completed' | 'failed';
 export const ANALYSIS_STEPS = ['Tải video lên', 'Khởi động mô hình AI', 'Phân tích từng khung hình', 'Hoàn tất'];
 const POLL_INTERVAL_MS = 2000;
+// Lỗi mạng / máy chủ tạm thời khi hỏi tiến độ: thử lại tối đa 3 lần liền (~6 s) rồi mới báo mất kết nối.
+// Phân tích vẫn chạy trên máy chủ nên không được báo "thất bại" chỉ vì 1 request lỗi.
+const MAX_POLL_ERRORS = 3;
 const APP_TITLE = 'Traffic AI';
 
 @Injectable({ providedIn: 'root' })
@@ -44,6 +47,7 @@ export class AnalysisSessionService {
   private uploadSub?: Subscription;
   private pollSub?: Subscription;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  private pollErrors = 0;
   private resumeChecked = false;
 
   // ── Thông tin dẫn xuất cho khung tiến trình ──
@@ -75,7 +79,7 @@ export class AnalysisSessionService {
         if (!s) return 'Đang tạo tác vụ phân tích...';
         if (s.status === 'pending') return 'Đang chờ trong hàng đợi (máy chủ đang xử lý video khác)...';
         if (!s.current_frame) return 'Đang khởi động các mô hình AI (lần đầu sau khi bật backend có thể mất 1–2 phút)...';
-        return 'AI đang phân tích từng khung hình: nhận diện xe, đèn tín hiệu, vạch dừng, biển số...';
+        return 'AI đang phân tích từng khung hình: nhận diện xe, đèn tín hiệu, biển số...';
       case 'completed': return 'Phân tích hoàn tất';
       case 'failed': return this.cancelled() ? 'Đã huỷ phân tích' : 'Phân tích thất bại';
       default: return '';
@@ -205,6 +209,7 @@ export class AnalysisSessionService {
     // setTimeout nối tiếp (không dùng setInterval) để không bắn request chồng chéo khi server chậm
     this.pollSub = this.analyze.getTaskStatus(this.taskId()).subscribe({
       next: (status) => {
+        this.pollErrors = 0;
         this.taskStatus.set(status);
         if (status.current_frame > 0 && !this.firstFrameAt) {   // mốc để ước tính thời gian còn lại
           this.firstFrameAt = Date.now();
@@ -226,15 +231,23 @@ export class AnalysisSessionService {
         }
         this.updateTitle();
       },
-      error: (err) => this.fail(
-        err.status === 404
-          ? 'Không tìm thấy tác vụ phân tích (có thể server backend đã khởi động lại).'
-          : 'Mất kết nối tới máy chủ khi theo dõi tiến độ phân tích.',
-      ),
+      error: (err) => {
+        const transient = err.status === 0 || err.status >= 500;
+        if (transient && ++this.pollErrors < MAX_POLL_ERRORS) {
+          this.pollTimer = setTimeout(() => this.poll(), POLL_INTERVAL_MS);
+          return;
+        }
+        this.fail(
+          err.status === 404
+            ? 'Không tìm thấy tác vụ phân tích (có thể server backend đã khởi động lại).'
+            : 'Mất kết nối tới máy chủ khi theo dõi tiến độ phân tích.',
+        );
+      },
     });
   }
 
   private fail(message: string): void {
+    this.pollErrors = 0;
     this.failedAtStep = Math.max(0, this.currentStep());
     this.phase.set('failed');
     this.errorMessage.set(message);

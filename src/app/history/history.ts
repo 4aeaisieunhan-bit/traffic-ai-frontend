@@ -108,7 +108,7 @@ export class History implements OnInit, OnDestroy {
     const n = t.violations_detected;
     const msg = `Xoá vĩnh viễn lần phân tích "${t.video_name ?? t.task_id}"?\n\n`
       + `Sẽ xoá: ${n} hồ sơ vi phạm, ảnh bằng chứng và video kết quả. Video gốc cũng bị xoá nếu không còn lần phân tích nào dùng.`;
-    if (this.busyId || !confirm(msg)) return;
+    if (!this.isAdmin() || this.busyId || !confirm(msg)) return;
     this.busyId = t.task_id;
     this.analyze.deleteTask(t.task_id).subscribe({
       next: () => {

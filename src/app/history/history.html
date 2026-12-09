@@ -81,8 +81,10 @@
                   <button class="icon-btn warn" (click)="cancel(t)" [disabled]="busyId === t.task_id" title="Huỷ phân tích">
                     Hủy
                   </button>
-                } @else if (isAdmin()) {
-                  <button class="icon-btn danger" (click)="remove(t)" [disabled]="busyId === t.task_id" title="Xoá lần phân tích và toàn bộ kết quả">
+                } @else {
+                  <button class="icon-btn danger" (click)="remove(t)" [disabled]="!isAdmin() || busyId === t.task_id"
+                          [title]="isAdmin() ? 'Xoá lần phân tích và toàn bộ kết quả (video, ảnh, hồ sơ vi phạm)' : 'Chỉ tài khoản quản trị viên mới được xoá'"
+                          aria-label="Xoá lần phân tích">
                     <i class="bi bi-trash3"></i>
                   </button>
                 }

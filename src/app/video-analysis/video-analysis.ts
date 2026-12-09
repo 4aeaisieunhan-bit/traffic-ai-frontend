@@ -1,11 +1,14 @@
-import { ChangeDetectorRef, Component, ElementRef, OnDestroy, OnInit, ViewChild, effect, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, effect, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AnalyzeService, OutputVideoDetails, SampleVideoInfo } from '../core/services/analyze.service';
 import { ANALYSIS_STEPS, AnalysisSessionService } from '../core/services/analysis-session.service';
 import { PctPipe } from '../core/pipes/pct.pipe';
+import { AuthService } from '../core/services/auth.services';
+import { ViolationItem, ViolationService } from '../core/services/violation.service';
 import { LocationItem, LocationService, apiErrorMessage } from '../core/services/location.service';
+import { ZONE_DEFS, ZoneEditor } from '../locations/zone-editor/zone-editor';
 import { environment } from '../../environments/environment';
 
 const ALLOWED_EXTS = ['.mp4', '.mov', '.avi', '.mkv', '.webm', '.m4v'];
@@ -13,13 +16,18 @@ const MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024; // 2GB
 @Component({
   selector: 'app-video-analysis',
   standalone: true,
-  imports: [CommonModule, RouterLink, FormsModule, PctPipe],
+  imports: [CommonModule, RouterLink, FormsModule, PctPipe, ZoneEditor],
   templateUrl: './video-analysis.html',
   styleUrl: './video-analysis.css',
 })
 export class VideoAnalysis implements OnInit, OnDestroy {
   private analyzeService = inject(AnalyzeService);
   private locationService = inject(LocationService);
+  private auth = inject(AuthService);
+  private violationService = inject(ViolationService);
+  private route = inject(ActivatedRoute);
+  readonly adminOnlyHint = 'Chỉ tài khoản quản trị viên mới được xoá';
+  readonly isAdmin = computed(() => this.auth.currentUser()?.role === 'admin');
   // Phiên phân tích sống ở cấp ứng dụng: chuyển trang KHÔNG làm mất upload / tiến độ / kết quả
   readonly session = inject(AnalysisSessionService);
   // App chạy zoneless (không có zone.js) nên phải báo Angular cập nhật view sau mỗi callback bất đồng bộ
@@ -41,6 +49,13 @@ export class VideoAnalysis implements OnInit, OnDestroy {
 
   outputDetails: OutputVideoDetails | null = null;
   loadingDetails = true;
+
+  // Xoá video kết quả (lần phân tích gần nhất) - chỉ quản trị viên
+  deleting = false;
+  deletingViolationId: number | null = null;
+  deleteMessage = '';
+  deleteOk = false;
+  private messageTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Video mẫu trên máy chủ: không có trong Git nên có thể không tồn tại -> ẩn lựa chọn
   sample: SampleVideoInfo | null = null;
@@ -86,20 +101,101 @@ export class VideoAnalysis implements OnInit, OnDestroy {
     setTimeout(() => this.progressPanel?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100);
   }
 
+  /**
+   * Chỉ hiện kết quả của lần phân tích VỪA CHẠY trong phiên này. Trước đây trang tự phát video của lần phân tích
+   * gần nhất trong CSDL (kể cả của lần trước / người khác) dù người dùng chưa upload gì -> gây nhầm lẫn.
+   */
+  get hasCurrentResult(): boolean {
+    return this.phase === 'completed' && !!this.taskId && this.outputDetails?.latest_task?.task_id === this.taskId;
+  }
+
   /** Mọi lần phân tích (upload hay video mẫu) đều phải chọn địa điểm. */
   get needsLocation(): boolean {
     return this.selectedLocationId === null;
   }
 
+  // ── Vùng giám sát: bắt buộc vẽ (làn chờ + lối ra) cho TỪNG video trước khi phân tích ──
+  zoneEditorOpen = false;
+  zoneMessage = '';
+  /** "địa điểm|video" đã được vẽ vùng trong phiên này. Đổi video / địa điểm -> phải vẽ lại. */
+  private zonesDrawnFor: string | null = null;
+
+  /** Định danh video đang chọn: file từ máy (tên + cỡ + ngày sửa) hoặc video mẫu. */
+  get videoKey(): string | null {
+    if (this.selectedFile) return `file:${this.selectedFile.name}|${this.selectedFile.size}|${this.selectedFile.lastModified}`;
+    return this.usingSample ? 'sample' : null;
+  }
+
+  private get zoneKey(): string {
+    return `${this.selectedLocationId}|${this.videoKey}`;
+  }
+
+  get selectedLocation(): LocationItem | undefined {
+    return this.locations.find((l) => l.id === this.selectedLocationId);
+  }
+
+  /** Đã chọn địa điểm nhưng CHƯA vẽ vùng cho video đang chọn -> chưa phân tích được. */
+  get needsZones(): boolean {
+    return this.selectedLocationId !== null && this.zonesDrawnFor !== this.zoneKey;
+  }
+
+  /** VD "Làn chờ · Rẽ trái · Đi thẳng". */
+  get zoneSummary(): string {
+    const zones = this.selectedLocation?.zones;
+    return zones ? ZONE_DEFS.filter((d) => zones[d.key]?.length).map((d) => d.label).join(' · ') : '';
+  }
+
+  /** Mở trình vẽ vùng ngay trên trang (luôn trống); ảnh nền là khung hình của video đang chọn. */
+  openZoneEditor(): void {
+    if (this.isBusy || this.selectedLocationId === null || this.videoKey === null) return;
+    this.zoneMessage = '';
+    this.zoneEditorOpen = true;
+  }
+
+  deletingZones = false;
+
+  /** Xoá vùng đã lưu của địa điểm (VD camera đổi góc) -> bắt buộc vẽ lại trước khi phân tích. */
+  deleteZones(): void {
+    const loc = this.selectedLocation;
+    if (!loc?.zones || this.isBusy || this.deletingZones) return;
+    if (!confirm(`Xóa vùng giám sát của địa điểm "${loc.name}"? Phải vẽ lại trước khi phân tích.`)) return;
+    this.deletingZones = true;
+    this.locationService.deleteZones(loc.id).subscribe({
+      next: (updated) => {
+        this.locations = this.locations.map((l) => (l.id === updated.id ? updated : l));
+        this.deletingZones = false;
+        this.zoneMessage = '';
+        this.zonesDrawnFor = null;
+        this.cdr.markForCheck();
+      },
+      error: (err) => {
+        this.deletingZones = false;
+        this.locationError = apiErrorMessage(err, 'Không xóa được vùng giám sát');
+        this.cdr.markForCheck();
+      },
+    });
+  }
+
+  onZonesSaved(loc: LocationItem): void {
+    this.locations = this.locations.map((l) => (l.id === loc.id ? loc : l));
+    this.zoneEditorOpen = false;
+    this.zonesDrawnFor = this.zoneKey;
+    this.zoneMessage = 'Đã vẽ vùng cho video này';
+    this.cdr.markForCheck();
+  }
+
   ngOnInit(): void {
     this.loadOutputDetails();
-    this.loadLocations();
+    // ?location=ID: quay về từ trang vẽ vùng -> chọn sẵn địa điểm vừa vẽ
+    const locationParam = Number(this.route.snapshot.queryParamMap.get('location'));
+    this.loadLocations(locationParam > 0 ? locationParam : undefined);
     this.loadSample();
     this.session.resume();   // vừa tải lại trang (F5) mà backend đang phân tích -> hiện lại tiến trình
     if (this.session.phase() !== 'idle' && !this.selectedFileName) this.selectedFileName = this.session.fileName();
   }
 
   ngOnDestroy(): void {
+    if (this.messageTimer) clearTimeout(this.messageTimer);
     // Rời trang sau khi đã xem kết quả -> lần sau vào lại là trang mới; đang phân tích thì vẫn giữ tiến trình
     this.session.leavePage();
   }
@@ -179,6 +275,92 @@ export class VideoAnalysis implements OnInit, OnDestroy {
     });
   }
 
+  /** Nút "Làm mới": bỏ video đang chọn, xoá kết quả phiên đã kết thúc, tải lại kết quả / địa điểm / video mẫu. */
+  refresh(): void {
+    if (!this.isBusy) {
+      this.clearSelection();
+      this.session.reset();
+      this.locationError = '';
+      this.locationAttention = false;
+    }
+    this.loadOutputDetails();
+    this.loadLocations();
+    this.loadSample();
+  }
+
+  /** Bỏ video đã chọn (file từ máy hoặc video mẫu). */
+  clearSelection(): void {
+    if (this.isBusy) return;
+    this.selectedFile = null;
+    this.usingSample = false;
+    this.selectedFileName = '';
+    this.selectedFileSize = '';
+    this.fileError = '';
+    this.cdr.markForCheck();
+  }
+
+  /** Xoá lần phân tích gần nhất cùng video kết quả, ảnh bằng chứng và hồ sơ vi phạm (quản trị viên). */
+  deleteCurrentResult(): void {
+    const task = this.outputDetails?.latest_task;
+    if (!task || !this.hasCurrentResult || !this.isAdmin() || this.deleting || this.isBusy) return;
+    const n = this.outputDetails?.violations.length ?? task.violations_detected;
+    const msg = `Xoá vĩnh viễn video kết quả "${task.video_name ?? task.task_id}"?
+
+`
+      + `Sẽ xoá: ${n} hồ sơ vi phạm, ảnh bằng chứng và video kết quả của lần phân tích này. `
+      + 'Video gốc cũng bị xoá nếu không còn lần phân tích nào dùng.';
+    if (!confirm(msg)) return;
+    this.deleting = true;
+    this.analyzeService.deleteTask(task.task_id).subscribe({
+      next: () => {
+        this.deleting = false;
+        this.session.reset();
+        this.showDeleteMessage('Đã xoá video kết quả và toàn bộ kết quả của lần phân tích.', true);
+        this.loadOutputDetails();
+      },
+      error: (err) => {
+        this.deleting = false;
+        this.showDeleteMessage(apiErrorMessage(err, 'Không xoá được video kết quả'), false);
+      },
+    });
+  }
+
+  /** Xoá 1 hồ sơ vi phạm của lần phân tích vừa chạy (quản trị viên). */
+  deleteViolation(v: ViolationItem): void {
+    if (!this.isAdmin() || this.deletingViolationId !== null) return;
+    if (!confirm(`Xoá hồ sơ vi phạm ${v.violation_code} (biển số ${v.license_plate})? Ảnh bằng chứng cũng bị xoá.`)) return;
+    this.deletingViolationId = v.id;
+    this.violationService.deleteViolation(v.id).subscribe({
+      next: () => {
+        this.deletingViolationId = null;
+        if (this.outputDetails) {
+          this.outputDetails = { ...this.outputDetails, violations: this.outputDetails.violations.filter((x) => x.id !== v.id) };
+        }
+        const st = this.session.taskStatus();
+        if (st) {
+          this.session.taskStatus.set({
+            ...st,
+            violations: st.violations?.filter((x) => x.id !== v.id),
+            violations_detected: Math.max(0, st.violations_detected - 1),
+          });
+        }
+        this.showDeleteMessage(`Đã xoá hồ sơ vi phạm ${v.violation_code}.`, true);
+      },
+      error: (err) => {
+        this.deletingViolationId = null;
+        this.showDeleteMessage(apiErrorMessage(err, 'Không xoá được hồ sơ vi phạm'), false);
+      },
+    });
+  }
+
+  private showDeleteMessage(msg: string, ok: boolean): void {
+    this.deleteMessage = msg;
+    this.deleteOk = ok;
+    this.cdr.markForCheck();
+    if (this.messageTimer) clearTimeout(this.messageTimer);
+    this.messageTimer = setTimeout(() => { this.deleteMessage = ''; this.cdr.markForCheck(); }, 5000);
+  }
+
   onFileSelected(event: Event): void {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
@@ -240,6 +422,10 @@ export class VideoAnalysis implements OnInit, OnDestroy {
     }
     this.locationAttention = false;
     this.locationError = '';
+    if (this.needsZones) {
+      this.openZoneEditor();       // bắt buộc vẽ vùng trước khi phân tích
+      return;
+    }
     // Không gửi file = backend dùng video mẫu
     this.session.start(this.selectedFile || undefined, this.selectedLocationId, this.selectedFileName);
     this.scrollToProgress();

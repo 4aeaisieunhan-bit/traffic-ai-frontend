@@ -25,7 +25,6 @@ export interface DateStat {
 export interface ModelAccuracyStat {
   vehicle: number | null;
   trafficLight: number | null;
-  helmet: number | null;
   plateOcr: number | null;
   overall: number | null;
 }

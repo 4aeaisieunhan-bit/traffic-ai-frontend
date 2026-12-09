@@ -277,3 +277,37 @@
     padding-bottom: 136px;
   }
 }
+
+/* sửa thông tin hồ sơ */
+.edit-form {
+  padding: 12px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.edit-field span {
+  color: var(--t3);
+}
+.edit-field em {
+  color: #f0777b;
+  font-style: normal;
+}
+.edit-field input,
+.edit-field select {
+  width: 100%;
+}
+.edit-error {
+  font-size: 13px;
+  color: #f0777b;
+}
+.edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

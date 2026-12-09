@@ -12,6 +12,7 @@ import { Violations } from './violations/violations';
 import { Statistics } from './statistics/statistics';
 import { ViolationDetail } from './violations/violation-detail/violation-detail';
 import { Locations } from './locations/locations';
+import { ZoneEditor } from './locations/zone-editor/zone-editor';
 import { adminGuard, authGuard, guestGuard } from './core/guards/auth.guard';
 import { Account } from './account/account';
 import { Users } from './users/users';
@@ -61,20 +62,6 @@ export const routes: Routes = [
         path: 'video-analysis',
         component: VideoAnalysis,
       },
-      // Tương thích ngược chuyển hướng toàn bộ route Camera sang Phân Tích Video
-      {
-        path: 'cameras',
-        redirectTo: 'video-analysis',
-        pathMatch: 'full',
-      },
-      {
-        path: 'cameras/:id/analyze',
-        redirectTo: 'video-analysis',
-      },
-      {
-        path: 'cameras/:id',
-        redirectTo: 'video-analysis',
-      },
       {
         path: 'history',
         component: History,
@@ -94,6 +81,10 @@ export const routes: Routes = [
       {
         path: 'locations',
         component: Locations,
+      },
+      {
+        path: 'locations/:id/zones',
+        component: ZoneEditor,
       },
       {
         path: 'account',

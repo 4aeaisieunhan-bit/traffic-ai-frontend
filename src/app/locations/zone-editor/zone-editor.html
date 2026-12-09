@@ -1,0 +1,280 @@
+<div class="zone-page" [class.embedded]="embedded">
+
+  <div class="page-header">
+    <div>
+      <p class="eyebrow mono">Cấu hình camera · ID {{ location?.id ?? '—' }}</p>
+      <h1 class="page-title">Vẽ vùng giám sát</h1>
+      <p class="page-subtitle">{{ location?.name || 'Đang tải' }}</p>
+    </div>
+    <div class="page-actions">
+      @if (embedded) {
+        <button type="button" class="btn btn-secondary" (click)="closed.emit()">
+          <i class="bi bi-x-lg"></i> Đóng <kbd>Esc</kbd>
+        </button>
+      } @else {
+        <a class="btn btn-secondary" routerLink="/admin/locations"><i class="bi bi-arrow-left"></i> Địa điểm</a>
+      }
+      @if (!embedded && location?.zones) {
+        <a class="btn btn-primary" routerLink="/admin/video-analysis" [queryParams]="{ location: location?.id }">
+          <i class="bi bi-play-fill"></i> Phân tích video
+        </a>
+      }
+    </div>
+  </div>
+
+  @if (errorMessage) {
+    <div class="alert alert-error"><i class="bi bi-exclamation-circle"></i> {{ errorMessage }}</div>
+  }
+  @if (successMessage) {
+    <div class="alert alert-success">
+      <i class="bi bi-check2-circle"></i> {{ successMessage }}
+      <a class="cta" routerLink="/admin/video-analysis" [queryParams]="{ location: location?.id }">
+        Phân tích video tại địa điểm này <i class="bi bi-arrow-right"></i>
+      </a>
+    </div>
+  }
+
+  <div class="workspace">
+
+    <!-- ───────────── KHUNG VẼ ───────────── -->
+    <section class="viewport" [style.--active]="def(active).color">
+      <div class="viewport-bar">
+        <span class="live mono"><span class="live-dot"></span>Đang vẽ</span>
+        <span class="active-chip">
+          <i class="bi" [ngClass]="def(active).icon"></i>{{ def(active).label }}
+          <span class="mono muted">{{ zones[active].length }} điểm</span>
+        </span>
+        @if (imageUrl && imageSource) {
+          <span class="source-chip" [title]="'Ảnh nền lấy từ: ' + imageSource">
+            <i class="bi bi-image"></i><span class="muted">Ảnh nền:</span> <span class="name">{{ imageSource }}</span>
+          </span>
+        }
+        <span class="spacer"></span>
+        <button type="button" class="ghost-btn" [class.on]="showGrid" (click)="showGrid = !showGrid" title="Lưới căn chỉnh (G)">
+          <i class="bi bi-grid-3x3"></i>
+        </button>
+        @if (sourceFile) {
+          <button type="button" class="ghost-btn" (click)="loadFromFile(sourceFile)" [disabled]="loadingFrame">
+            <i class="bi bi-camera-video"></i> Từ video đang chọn
+          </button>
+        }
+        @if (useSample) {
+          <button type="button" class="ghost-btn" (click)="loadSampleFrame()" [disabled]="loadingFrame">
+            <i class="bi bi-camera-video"></i> Từ video mẫu
+          </button>
+        }
+        @if (location && location.video_count > 0) {
+          <button type="button" class="ghost-btn" (click)="loadServerFrame()" [disabled]="loadingFrame">
+            <i class="bi bi-film"></i> Từ video đã tải lên
+          </button>
+        }
+        <label class="ghost-btn" [class.disabled]="loadingFrame">
+          <i class="bi bi-upload"></i> Ảnh hoặc video từ máy
+          <input type="file" accept="image/*,video/*" (change)="onFileSelected($event)" [disabled]="loadingFrame" hidden>
+        </label>
+      </div>
+
+      <div class="stage-wrap">
+        @if (imageUrl) {
+          <div #stage class="stage" [class.grid]="showGrid" [class.closable]="nearFirst" [class.locked]="zoneLocked"
+               (pointermove)="onPointerMove($event)" (pointerleave)="onPointerLeave()" (click)="onStageClick($event)">
+            <img [src]="imageUrl" alt="Khung hình camera" draggable="false" />
+
+            @for (s of [scanId]; track s) { <div class="scan"></div> }
+
+            <svg class="overlay" [attr.viewBox]="'0 0 ' + w + ' ' + h" aria-hidden="true">
+              <defs>
+                @for (d of zoneDefs; track d.key) {
+                  <pattern [attr.id]="'hatch-' + d.key" width="9" height="9" patternUnits="userSpaceOnUse"
+                           patternTransform="rotate(45)">
+                    <line x1="0" y1="0" x2="0" y2="9" [attr.stroke]="d.color" stroke-width="2" stroke-opacity="0.32" />
+                  </pattern>
+                }
+                <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+                  <feGaussianBlur stdDeviation="3" result="b" />
+                  <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+                </filter>
+              </defs>
+
+              <!-- đường gióng theo con trỏ -->
+              @if (cursor) {
+                <line class="guide" [attr.x1]="0" [attr.y1]="cursor.y * h" [attr.x2]="w" [attr.y2]="cursor.y * h" />
+                <line class="guide" [attr.x1]="cursor.x * w" [attr.y1]="0" [attr.x2]="cursor.x * w" [attr.y2]="h" />
+              }
+
+              <!-- các vùng: vùng đang vẽ nằm trên cùng -->
+              @for (d of zoneDefs; track d.key) {
+                @if (d.key !== active) {
+                  @if (zones[d.key].length >= 3) {
+                    <polygon class="zone" [class.flash]="flashKey === d.key" [attr.points]="path(d.key)"
+                             [attr.fill]="'url(#hatch-' + d.key + ')'" [attr.stroke]="d.color" />
+                  } @else if (zones[d.key].length === 2) {
+                    <polyline class="zone open" [attr.points]="path(d.key)" [attr.stroke]="d.color" />
+                  }
+                }
+              }
+              @if (zones[active].length >= 3) {
+                <polygon class="zone-fill" [attr.points]="path(active)" [attr.fill]="def(active).color" />
+                <polygon class="zone active" [class.flash]="flashKey === active" [attr.points]="path(active)"
+                         [attr.fill]="'url(#hatch-' + active + ')'" [attr.stroke]="def(active).color" filter="url(#glow)" />
+                <polygon class="ants" [attr.points]="path(active)" />
+              } @else if (zones[active].length === 2) {
+                <polyline class="zone open active" [attr.points]="path(active)" [attr.stroke]="def(active).color" filter="url(#glow)" />
+              }
+
+              <!-- dây thun tới con trỏ + đường khép tạm -->
+              @if (closing; as c) {
+                <line class="closing" [attr.x1]="c.x1" [attr.y1]="c.y1" [attr.x2]="c.x2" [attr.y2]="c.y2"
+                      [attr.stroke]="def(active).color" />
+              }
+              @if (rubber; as r) {
+                <line class="rubber" [attr.x1]="r.x1" [attr.y1]="r.y1" [attr.x2]="r.x2" [attr.y2]="r.y2"
+                      [attr.stroke]="def(active).color" />
+              }
+
+              <!-- đỉnh: chỉ vùng đang chọn nhận chuột — kéo để chỉnh, bấm đúp để xóa, bấm điểm đầu để khép -->
+              @for (d of zoneDefs; track d.key) {
+                @for (p of zones[d.key]; track $index; let i = $index) {
+                  <g class="vertex" [class.current]="d.key === active" [class.locked]="d.key !== active"
+                     [class.first]="drawing && d.key === active && i === 0"
+                     [attr.transform]="'translate(' + p[0] * w + ' ' + p[1] * h + ')'"
+                     (pointerdown)="onVertexDown($event, i)" (dblclick)="onVertexDblClick($event, i)">
+                    @if (drawing && d.key === active && i === 0 && zones[d.key].length >= 3) {
+                      <circle class="ring" r="11" [attr.stroke]="d.color" />
+                    }
+                    <circle class="hit" r="11" />
+                    <circle class="dot" [attr.r]="d.key === active ? 5 : 3.5" [attr.stroke]="d.color" />
+                  </g>
+                }
+              }
+            </svg>
+
+            <!-- nhãn vùng -->
+            @for (d of zoneDefs; track d.key) {
+              @if (zones[d.key].length >= 3) {
+                @let c = centroid(d.key);
+                <span class="zone-tag" [class.dim]="d.key !== active" [style.left.%]="c.x" [style.top.%]="c.y"
+                      [style.--zone]="d.color">
+                  <i class="bi" [ngClass]="d.icon"></i>{{ d.label }}
+                </span>
+              }
+            }
+
+            <!-- tọa độ con trỏ -->
+            @if (cursor) {
+              <span class="readout mono" [class.flip-x]="cursor.x > 0.78" [class.flip-y]="cursor.y > 0.85"
+                    [style.left.%]="cursor.x * 100" [style.top.%]="cursor.y * 100">
+                <span>X {{ cursor.x.toFixed(3) }}</span><span>Y {{ cursor.y.toFixed(3) }}</span>
+                <em>{{ nearFirst ? 'Bấm để khép vùng' : zoneLocked ? 'Vùng đã khép · kéo đỉnh để chỉnh' : 'Bấm để đặt điểm' }}</em>
+              </span>
+            }
+
+            <span class="corner tl"></span><span class="corner tr"></span>
+            <span class="corner bl"></span><span class="corner br"></span>
+          </div>
+        } @else {
+          <div class="empty">
+            <div class="radar"><i class="bi bi-camera-video"></i></div>
+            <p>
+              @if (loadingFrame) { Đang lấy khung hình } @else {
+                Chưa có ảnh nền. Lấy khung hình từ video đã tải lên của địa điểm, hoặc chọn ảnh / video quay từ
+                chính camera này.
+              }
+            </p>
+          </div>
+        }
+      </div>
+
+      <div class="viewport-foot mono">
+        <span><kbd>1</kbd>–<kbd>4</kbd> chọn vùng</span>
+        <span><kbd>Ctrl</kbd>+<kbd>Z</kbd> bỏ điểm</span>
+        <span><kbd>Enter</kbd> vùng tiếp</span>
+        <span><kbd>G</kbd> lưới</span>
+        <span>Kéo đỉnh để chỉnh · bấm đúp đỉnh để xóa · bấm điểm đầu để khép</span>
+      </div>
+    </section>
+
+    <!-- ───────────── BẢNG ĐIỀU KHIỂN ───────────── -->
+    <aside class="side">
+      <h3 class="side-title mono">Các vùng</h3>
+      <div class="zone-list" role="radiogroup" aria-label="Vùng đang vẽ">
+        @for (d of zoneDefs; track d.key; let n = $index) {
+          <div class="zone-row" [style.--zone]="d.color">
+          <button type="button" class="zone-card" role="radio" [attr.aria-checked]="active === d.key"
+                  [class.active]="active === d.key" [class.done]="zones[d.key].length >= 3"
+                  [class.has-points]="zones[d.key].length > 0" (click)="select(d.key)">
+            <span class="zone-icon"><i class="bi" [ngClass]="d.icon"></i></span>
+            <span class="zone-text">
+              <span class="zone-name">{{ d.label }}
+                @if (d.key === 'bottom') { <span class="req">bắt buộc</span> }
+              </span>
+              <span class="zone-role">{{ d.role }}</span>
+            </span>
+            <span class="zone-state mono">
+              @if (zones[d.key].length >= 3) {
+                <i class="bi bi-check2"></i>{{ area(d.key).toFixed(1) }}%
+              } @else if (zones[d.key].length) {
+                {{ zones[d.key].length }}/3
+              } @else {
+                <kbd>{{ n + 1 }}</kbd>
+              }
+            </span>
+          </button>
+          @if (zones[d.key].length) {
+            <button type="button" class="zone-del" [title]="'Xóa vùng ' + d.label" [attr.aria-label]="'Xóa vùng ' + d.label"
+                    (click)="removeZone($event, d.key)">
+              <i class="bi bi-trash3"></i>
+            </button>
+          }
+          </div>
+        }
+      </div>
+
+      <div class="tools">
+        <button type="button" class="ghost-btn" (click)="undoPoint()" [disabled]="!zones[active].length">
+          <i class="bi bi-arrow-counterclockwise"></i> Bỏ điểm cuối
+        </button>
+        <button type="button" class="ghost-btn danger" (click)="clearZone()" [disabled]="!zones[active].length">
+          <i class="bi bi-eraser"></i> Xóa {{ def(active).label.toLowerCase() }}
+        </button>
+        <button type="button" class="ghost-btn danger" (click)="clearAll()" [disabled]="!hasAnyPoint">
+          <i class="bi bi-trash3"></i> Xóa tất cả
+        </button>
+      </div>
+
+      <h3 class="side-title mono">Kiểm tra</h3>
+      <ul class="checks">
+        @for (c of [
+          { ok: zones.bottom.length >= 3, text: 'Có vùng làn chờ' },
+          { ok: hasExit, text: 'Có ít nhất một vùng ra' },
+          { ok: !incompleteZone, text: 'Mỗi vùng đủ 3 điểm' },
+          { ok: !overlaps.length, text: 'Làn chờ không chồng lên vùng khác' }
+        ]; track c.text) {
+          <li [class.ok]="c.ok"><i class="bi" [ngClass]="c.ok ? 'bi-check-circle-fill' : 'bi-circle'"></i>{{ c.text }}</li>
+        }
+      </ul>
+      @for (o of overlaps; track $index) {
+        <p class="warn"><i class="bi bi-exclamation-triangle"></i> {{ o[0].label }} chồng lên {{ o[1].label }}</p>
+      }
+      @if (detachedTurns.length) {
+        <p class="warn">
+          <i class="bi bi-exclamation-triangle"></i>
+          <span>
+            Có khe hở giữa vùng Đi thẳng và vùng {{ detachedLabels }}: xe rẽ đi qua khe hở dễ bị mất dấu trước khi
+            tới vùng rẽ nên không xác định được hướng. Nên vẽ vùng rẽ sát (hoặc chồng nhẹ lên) cạnh vùng Đi thẳng.
+          </span>
+        </p>
+      }
+
+      <button class="btn btn-primary save" (click)="save()" [disabled]="saving || !location" [class.ready]="ready">
+        {{ saving ? 'Đang lưu' : (embedded ? 'Lưu vùng và quay lại phân tích' : 'Lưu cấu hình vùng') }}
+      </button>
+      <p class="note">
+        Xe qua vạch đi vào vùng Đi thẳng (phần giao lộ phía trước), rồi vào vùng Rẽ trái / Rẽ phải thì là rẽ;
+        đi hết vùng Đi thẳng mà không vào vùng rẽ thì là đi thẳng. Vùng rẽ được ưu tiên nên có thể chồng lên
+        mép vùng Đi thẳng. Quay đầu tính vào vùng Rẽ trái.
+      </p>
+    </aside>
+
+  </div>
+</div>

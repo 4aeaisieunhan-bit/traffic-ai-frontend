@@ -11,7 +11,6 @@ export interface StartAnalysisResponse {
   message: string;
   task_id: string;
   video_id: number;
-  input_video_name: string;
   location: string | null;
 }
 
@@ -75,8 +74,6 @@ export interface OutputVideoDetails {
     fps: number | null;
     total_frames: number;
     duration_seconds: number;
-    video_stream_url: string;
-    static_video_url: string;
     is_ready: boolean;
   };
   detection_summary: {
@@ -190,6 +187,26 @@ export class AnalyzeService {
 
   getSampleVideo(): Observable<SampleVideoInfo> {
     return this.http.get<SampleVideoInfo>(`${this.apiUrl}/sample`);
+  }
+
+  /**
+   * Khung hình của video người dùng vừa chọn khi trình duyệt không tự đọc được (H.265 10-bit / HDR, .avi, .mkv...).
+   * Chỉ gửi 32 MB đầu + 8 MB cuối file: máy chủ ghép thành file tạm đúng kích thước rồi đọc khung hình.
+   */
+  frameFromFile(file: File): Observable<Blob> {
+    const HEAD = 32 * 1024 * 1024;
+    const TAIL = 8 * 1024 * 1024;
+    const form = new FormData();
+    form.append('size', String(file.size));
+    form.append('name', file.name);
+    form.append('head', file.slice(0, HEAD), 'head');
+    if (file.size > HEAD) form.append('tail', file.slice(Math.max(HEAD, file.size - TAIL)), 'tail');
+    return this.http.post(`${this.apiUrl}/frame`, form, { responseType: 'blob' });
+  }
+
+  /** 1 khung hình của video mẫu (JPEG) để làm nền vẽ vùng giám sát. */
+  getSampleFrame(): Observable<Blob> {
+    return this.http.get(`${this.apiUrl}/sample/frame`, { responseType: 'blob' });
   }
 
   getVideoStreamUrl(): string {

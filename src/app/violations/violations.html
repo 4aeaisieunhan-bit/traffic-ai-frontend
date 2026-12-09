@@ -3,16 +3,16 @@
   <div class="page-header">
     <div>
       <h1 class="page-title">Vi phạm</h1>
-      <p class="page-subtitle">Hồ sơ vượt đèn đỏ và không đội mũ bảo hiểm do hệ thống phát hiện từ video</p>
+      <p class="page-subtitle">Hồ sơ vượt đèn đỏ do hệ thống phát hiện từ video</p>
     </div>
     <div class="page-actions">
       <button class="btn btn-secondary" (click)="loadCounts(); loadViolations()">
         <i class="bi bi-arrow-clockwise"></i> Làm mới
       </button>
-      <button class="btn btn-secondary" (click)="exportReport('xlsx')" [disabled]="!!exporting" title="Xuất báo cáo Excel theo bộ lọc đang chọn">
+      <button class="btn btn-secondary" (click)="exportReport('xlsx')" [disabled]="!!exporting" title="Xuất báo cáo Excel theo bộ lọc đang chọn (không gồm hồ sơ đã từ chối)">
         <i class="bi bi-file-earmark-spreadsheet"></i> {{ exporting === 'xlsx' ? 'Đang xuất' : 'Xuất Excel' }}
       </button>
-      <button class="btn btn-secondary" (click)="exportReport('pdf')" [disabled]="!!exporting" title="Xuất báo cáo PDF theo bộ lọc đang chọn">
+      <button class="btn btn-secondary" (click)="exportReport('pdf')" [disabled]="!!exporting" title="Xuất báo cáo PDF theo bộ lọc đang chọn (không gồm hồ sơ đã từ chối)">
         <i class="bi bi-file-earmark-pdf"></i> {{ exporting === 'pdf' ? 'Đang xuất' : 'Xuất PDF' }}
       </button>
     </div>
@@ -42,6 +42,9 @@
     </div>
   </div>
 
+  @if (successMessage) {
+    <div class="success-alert" role="status"><i class="bi bi-check2"></i> {{ successMessage }}</div>
+  }
   @if (exportError) {
     <div class="inline-alert" role="alert"><i class="bi bi-exclamation-circle"></i> {{ exportError }}</div>
   }
@@ -152,6 +155,12 @@
               </td>
               <td class="row-action">
                 <a class="action-btn" [routerLink]="['/admin/violations', item.id]">Xem hồ sơ</a>
+                <button type="button" class="action-btn row-delete" (click)="deleteViolation(item)"
+                        [disabled]="!isAdmin() || deletingId === item.id"
+                        [title]="isAdmin() ? 'Xoá hồ sơ vi phạm (VD: AI nhận nhầm)' : 'Chỉ tài khoản quản trị viên mới được xoá'"
+                        aria-label="Xoá hồ sơ vi phạm">
+                  <i class="bi bi-trash3"></i>
+                </button>
               </td>
             </tr>
           } @empty {

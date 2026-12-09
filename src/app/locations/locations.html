@@ -4,7 +4,7 @@
   <div class="page-header">
     <div>
       <h1 class="page-title">Địa điểm</h1>
-      <p class="page-subtitle">Nơi đặt camera giám sát, mỗi video tải lên phải gắn với một địa điểm</p>
+      <p class="page-subtitle">Nơi đặt camera giám sát. Mỗi video tải lên phải gắn với một địa điểm đã vẽ vùng giám sát</p>
     </div>
     <div class="page-actions">
       <button class="btn btn-secondary" (click)="load()">
@@ -68,6 +68,7 @@
             <th>Tọa độ</th>
             <th class="num">Video</th>
             <th class="num">Vi phạm</th>
+            <th>Vùng giám sát</th>
             <th class="actions"></th>
           </tr>
         </thead>
@@ -83,7 +84,15 @@
               </td>
               <td class="num">{{ loc.video_count }}</td>
               <td class="num">{{ loc.violation_count }}</td>
+              <td>
+                @if (loc.zones) {
+                  <span class="zone-status ok"><i class="bi bi-check2"></i> Đã vẽ</span>
+                } @else {
+                  <span class="zone-status missing">Chưa vẽ</span>
+                }
+              </td>
               <td class="actions">
+                <a class="icon-btn" [routerLink]="['/admin/locations', loc.id, 'zones']">Vẽ vùng</a>
                 <button class="icon-btn" (click)="startEdit(loc)">Sửa</button>
                 <button class="icon-btn danger" (click)="remove(loc)" [disabled]="loc.video_count > 0"
                         [title]="loc.video_count > 0 ? 'Không thể xóa: địa điểm đang có video' : 'Xóa'">
@@ -93,7 +102,7 @@
             </tr>
           } @empty {
             <tr>
-              <td colspan="6" class="empty">
+              <td colspan="7" class="empty">
                 {{ loading ? 'Đang tải' : 'Chưa có địa điểm nào, thêm địa điểm đầu tiên ở biểu mẫu phía trên' }}
               </td>
             </tr>

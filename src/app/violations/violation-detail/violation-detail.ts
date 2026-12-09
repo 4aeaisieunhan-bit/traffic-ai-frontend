@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/services/auth.services';
 import {
-  REJECT_HAS_HELMET, ViolationService, ViolationItem, ViolationReview, ViolationStatus,
+  ViolationService, ViolationItem, ViolationReview, ViolationStatus, ViolationInfoUpdate,
 } from '../../core/services/violation.service';
 import { PctPipe } from '../../core/pipes/pct.pipe';
 import { MediaService } from '../../core/services/media.service';
@@ -34,9 +34,16 @@ export class ViolationDetail implements OnInit {
   violation: ViolationItem | null = null;
   reviews: ViolationReview[] = [];
   reviewNote = '';
-  readonly rejectHasHelmet = REJECT_HAS_HELMET;
   loading = true;
   actionMessage = '';
+
+  // ── Sửa thông tin hồ sơ (khi AI đọc sai biển số, nhận sai loại xe / hành vi) ──
+  readonly vehicleTypeOptions = ['Xe máy', 'Ô tô', 'Xe tải', 'Xe buýt', 'Xe đạp', 'Xe container', 'Xe cứu hỏa'];
+  violationTypes: { id: number; name: string }[] = [];
+  editing = false;
+  savingEdit = false;
+  editError = '';
+  editForm = { license_plate: '', vehicle_type: '', vehicle_color: '', violation_type_id: 0, note: '' };
 
   /** Xoá hồ sơ (VD: AI nhận nhầm) cùng ảnh bằng chứng và lịch sử duyệt. */
   deleteRecord(): void {
@@ -53,12 +60,92 @@ export class ViolationDetail implements OnInit {
     });
   }
 
+  startEdit(): void {
+    const v = this.violation;
+    if (!v) return;
+    this.editForm = {
+      license_plate: v.license_plate,
+      vehicle_type: v.vehicle_type ?? '',
+      vehicle_color: v.vehicle_color ?? '',
+      violation_type_id: this.violationTypes.find((t) => t.name === v.violation_type)?.id ?? 0,
+      note: '',
+    };
+    this.editError = '';
+    this.editing = true;
+    if (!this.violationTypes.length) this.loadViolationTypes();
+  }
+
+  cancelEdit(): void {
+    this.editing = false;
+    this.editError = '';
+  }
+
+  saveEdit(): void {
+    const v = this.violation;
+    if (!v || this.savingEdit) return;
+    const f = this.editForm;
+    const plate = f.license_plate.trim().toUpperCase();
+    if (!plate) {
+      this.editError = 'Biển số không được để trống';
+      return;
+    }
+    // Chỉ gửi trường thật sự thay đổi
+    const changes: ViolationInfoUpdate = {};
+    if (plate !== v.license_plate) changes.license_plate = plate;
+    if (f.vehicle_type.trim() !== (v.vehicle_type ?? '')) changes.vehicle_type = f.vehicle_type.trim() || null;
+    if (f.vehicle_color.trim() !== (v.vehicle_color ?? '')) changes.vehicle_color = f.vehicle_color.trim() || null;
+    const currentTypeId = this.violationTypes.find((t) => t.name === v.violation_type)?.id;
+    if (f.violation_type_id && f.violation_type_id !== currentTypeId) changes.violation_type_id = f.violation_type_id;
+    if (!Object.keys(changes).length) {
+      this.editError = 'Chưa có thông tin nào thay đổi';
+      return;
+    }
+    changes.note = f.note.trim() || null;
+
+    this.savingEdit = true;
+    this.editError = '';
+    this.violationService.updateInfo(v.id, changes).subscribe({
+      next: (updated) => {
+        this.violation = updated;
+        this.savingEdit = false;
+        this.editing = false;
+        this.loadReviews();
+        this.flash('Đã lưu thông tin hồ sơ');
+      },
+      error: (err) => {
+        this.savingEdit = false;
+        this.editError = err?.error?.detail || 'Không lưu được thông tin hồ sơ';
+        this.cdr.markForCheck();
+      },
+    });
+  }
+
+  private loadViolationTypes(): void {
+    this.violationService.getFilterOptions().subscribe({
+      next: (opts) => {
+        this.violationTypes = opts.violation_types.map((t) => ({ id: t.id, name: t.name }));
+        if (this.editing && !this.editForm.violation_type_id) {
+          this.editForm.violation_type_id = this.violationTypes.find((t) => t.name === this.violation?.violation_type)?.id ?? 0;
+        }
+        this.cdr.markForCheck();
+      },
+      error: () => { this.editError = 'Không tải được danh sách loại vi phạm'; this.cdr.markForCheck(); },
+    });
+  }
+
+  private flash(msg: string): void {
+    this.actionMessage = msg;
+    this.cdr.markForCheck();
+    setTimeout(() => { if (this.actionMessage === msg) { this.actionMessage = ''; this.cdr.markForCheck(); } }, 3000);
+  }
+
   ngOnInit(): void {
     const idParam = this.route.snapshot.paramMap.get('id');
     if (idParam) {
       this.violationId = parseInt(idParam, 10) || 1;
     }
     this.loadDetail();
+    this.loadViolationTypes();
   }
 
   loadDetail(): void {
@@ -88,14 +175,9 @@ export class ViolationDetail implements OnInit {
     });
   }
 
-  /** Lỗi không đội mũ: có thêm nút "Có đội mũ (AI nhầm)" để từ chối hồ sơ. */
-  get isHelmetViolation(): boolean {
-    return this.violation?.violation_type_code === 'NO_HELMET';
-  }
-
-  updateStatus(newStatus: ViolationStatus, reasonCode?: string): void {
+  updateStatus(newStatus: ViolationStatus): void {
     if (!this.violation) return;
-    this.violationService.updateStatus(this.violation.id, newStatus, this.reviewNote.trim(), reasonCode).subscribe({
+    this.violationService.updateStatus(this.violation.id, newStatus, this.reviewNote.trim()).subscribe({
       next: (updated) => {
         this.violation = updated;
         this.reviewNote = '';

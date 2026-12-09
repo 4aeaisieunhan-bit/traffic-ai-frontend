@@ -118,8 +118,4 @@ export class AuthService {
       }),
     );
   }
-
-  getRole(): User['role'] | null {
-    return this._user()?.role ?? null;
-  }
 }

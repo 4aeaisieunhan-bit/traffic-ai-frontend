@@ -171,6 +171,26 @@
   color: var(--t1);
 }
 
+a.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  vertical-align: middle;
+}
+
+.zone-status {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.zone-status.ok {
+  color: var(--positive);
+}
+
+.zone-status.missing {
+  color: var(--warning);
+}
+
 .icon-btn.danger:hover:not(:disabled) {
   color: #f0777b;
   border-color: rgba(229, 72, 77, 0.35);
