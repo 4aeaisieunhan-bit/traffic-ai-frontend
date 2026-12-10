@@ -6,7 +6,7 @@ import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { AnalysisTaskSummary, AnalyzeService } from '../core/services/analyze.service';
 import { AuthService } from '../core/services/auth.services';
-import { apiErrorMessage } from '../core/services/location.service';
+import { apiErrorMessage } from '../core/api-error';
 import { environment } from '../../environments/environment';
 
 const PAGE_SIZE = 20;

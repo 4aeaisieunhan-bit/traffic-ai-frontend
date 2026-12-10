@@ -6,7 +6,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { Subscription, forkJoin } from 'rxjs';
 import { AnalysisTaskStatus, AnalysisTaskSummary, AnalyzeService } from './analyze.service';
-import { apiErrorMessage } from './location.service';
+import { apiErrorMessage } from '../api-error';
 import { environment } from '../../../environments/environment';
 
 export type AnalysisPhase = 'idle' | 'uploading' | 'analyzing' | 'completed' | 'failed';

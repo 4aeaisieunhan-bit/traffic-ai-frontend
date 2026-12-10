@@ -2,7 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../core/services/auth.services';
-import { apiErrorMessage } from '../../core/services/location.service';
+import { apiErrorMessage } from '../../core/api-error';
 
 @Component({
   imports: [FormsModule, RouterLink],

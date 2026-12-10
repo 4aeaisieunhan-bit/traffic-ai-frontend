@@ -9,7 +9,7 @@ import {
 } from '../../core/services/violation.service';
 import { PctPipe } from '../../core/pipes/pct.pipe';
 import { MediaService } from '../../core/services/media.service';
-import { apiErrorMessage } from '../../core/services/location.service';
+import { apiErrorMessage } from '../../core/api-error';
 import { environment } from '../../../environments/environment';
 
 @Component({

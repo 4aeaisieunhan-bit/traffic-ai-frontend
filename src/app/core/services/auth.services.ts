@@ -1,7 +1,7 @@
 // src/app/core/services/auth.services.ts
 // Đăng nhập / đăng ký / đăng xuất qua backend /api/v1/auth.
 // Token lưu ở localStorage khi "Ghi nhớ đăng nhập", ngược lại ở sessionStorage (mất khi đóng trình duyệt).
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, catchError, finalize, map, of, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
@@ -19,7 +19,6 @@ export class AuthService {
   // Signal -> component tự cập nhật khi đăng nhập / đăng xuất (app chạy zoneless)
   private readonly _user = signal<User | null>(null);
   readonly currentUser = this._user.asReadonly();
-  readonly isLoggedIn = computed(() => this._user() !== null);
 
   // ---------------------------------------------------------------- token
   // Dự phòng khi trình duyệt chặn storage (chế độ riêng tư...): vẫn dùng được trong phiên hiện tại

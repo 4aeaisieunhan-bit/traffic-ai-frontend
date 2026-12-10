@@ -2,7 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../core/services/auth.services';
-import { apiErrorMessage } from '../core/services/location.service';
+import { apiErrorMessage } from '../core/api-error';
 import { ROLE_LABELS } from '../core/models/user.model';
 
 const MIN_PASSWORD = 6;

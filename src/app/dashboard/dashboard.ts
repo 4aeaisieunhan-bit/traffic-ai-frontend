@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { AnalyzeService } from '../core/services/analyze.service';
 import { ViolationItem, ViolationService } from '../core/services/violation.service';
-import { apiErrorMessage } from '../core/services/location.service';
+import { apiErrorMessage } from '../core/api-error';
 
 @Component({
   selector: 'app-dashboard',

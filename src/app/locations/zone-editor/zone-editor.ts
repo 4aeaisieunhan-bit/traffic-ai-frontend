@@ -3,9 +3,10 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { apiErrorMessage } from '../../core/api-error';
 import { AnalyzeService } from '../../core/services/analyze.service';
 import {
-  LocationItem, LocationService, LocationZones, ZoneName, ZonePoint, apiErrorMessage,
+  LocationItem, LocationService, LocationZones, ZoneName, ZonePoint,
 } from '../../core/services/location.service';
 
 interface ZoneDef {

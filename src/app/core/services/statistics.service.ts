@@ -4,13 +4,8 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 
-export interface ViolationTypeStat {
-  name: string;
-  count: number;
-  percentage: number;
-}
-
-export interface VehicleTypeStat {
+/** Số hồ sơ theo một nhóm (loại vi phạm / loại xe), nhiều nhất trước. */
+export interface CountStat {
   name: string;
   count: number;
   percentage: number;
@@ -26,7 +21,6 @@ export interface ModelAccuracyStat {
   vehicle: number | null;
   trafficLight: number | null;
   plateOcr: number | null;
-  overall: number | null;
 }
 
 export interface StatisticsSummary {
@@ -36,8 +30,8 @@ export interface StatisticsSummary {
   pendingApproval: number;
   rejectedViolations: number;
   avgConfidence: number;
-  byType: ViolationTypeStat[];
-  byVehicle: VehicleTypeStat[];
+  byType: CountStat[];
+  byVehicle: CountStat[];
   byDate: DateStat[];
   modelAccuracy: ModelAccuracyStat;
 }

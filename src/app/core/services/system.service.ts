@@ -7,15 +7,12 @@ import { catchError, forkJoin, of } from 'rxjs';
 import { environment } from '../../../environments/environment';
 
 export interface SystemStatus {
-  online: boolean;
-  server_time: string;
   database: string;
   device: { name: string; type: 'gpu' | 'cpu' | 'unknown'; fp16: boolean };
   models: { total: number; available: number; items: { key: string; name: string; weight: string; available: boolean }[] };
   ai_state: 'ready' | 'busy' | 'degraded';
   active_tasks: number;
   last_processing_fps: number | null;
-  last_task_finished_at: string | null;
   pending_review: number;
 }
 

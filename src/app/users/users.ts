@@ -2,7 +2,7 @@ import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { AuthService } from '../core/services/auth.services';
 import { AdminUser, UserAdminService } from '../core/services/user-admin.service';
-import { apiErrorMessage } from '../core/services/location.service';
+import { apiErrorMessage } from '../core/api-error';
 import { ROLE_LABELS, UserRole } from '../core/models/user.model';
 
 @Component({

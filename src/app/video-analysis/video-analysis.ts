@@ -7,7 +7,8 @@ import { ANALYSIS_STEPS, AnalysisSessionService } from '../core/services/analysi
 import { PctPipe } from '../core/pipes/pct.pipe';
 import { AuthService } from '../core/services/auth.services';
 import { ViolationItem, ViolationService } from '../core/services/violation.service';
-import { LocationItem, LocationService, apiErrorMessage } from '../core/services/location.service';
+import { apiErrorMessage } from '../core/api-error';
+import { LocationItem, LocationService } from '../core/services/location.service';
 import { ZONE_DEFS, ZoneEditor } from '../locations/zone-editor/zone-editor';
 import { environment } from '../../environments/environment';
 

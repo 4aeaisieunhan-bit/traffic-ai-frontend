@@ -5,7 +5,7 @@ import { RouterLink } from '@angular/router';
 import { ViolationService, ViolationItem, ViolationSummaryCounts } from '../core/services/violation.service';
 import { PctPipe } from '../core/pipes/pct.pipe';
 import { AuthService } from '../core/services/auth.services';
-import { apiErrorMessage } from '../core/services/location.service';
+import { apiErrorMessage } from '../core/api-error';
 import { environment } from '../../environments/environment';
 
 @Component({
