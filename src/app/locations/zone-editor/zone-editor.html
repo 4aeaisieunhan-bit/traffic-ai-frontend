@@ -50,6 +50,20 @@
           </span>
         }
         <span class="spacer"></span>
+        @if (imageUrl) {
+          <span class="zoom-ctl" role="group" aria-label="Phóng to ảnh">
+            <button type="button" class="ghost-btn" (click)="zoomBy(1 / zoomStep)" [disabled]="zoom <= 1"
+                    title="Thu nhỏ (-)" aria-label="Thu nhỏ">
+              <i class="bi bi-zoom-out"></i>
+            </button>
+            <button type="button" class="ghost-btn zoom-level mono" [class.on]="zoom > 1" (click)="resetZoom()"
+                    title="Về vừa khung (0)">{{ zoomPercent }}%</button>
+            <button type="button" class="ghost-btn" (click)="zoomBy(zoomStep)" [disabled]="zoom >= maxZoom"
+                    title="Phóng to (+ hoặc lăn chuột trên ảnh)" aria-label="Phóng to">
+              <i class="bi bi-zoom-in"></i>
+            </button>
+          </span>
+        }
         <button type="button" class="ghost-btn" [class.on]="showGrid" (click)="showGrid = !showGrid" title="Lưới căn chỉnh (G)">
           <i class="bi bi-grid-3x3"></i>
         </button>
@@ -77,14 +91,24 @@
       <div class="stage-wrap">
         @if (imageUrl) {
           <div #stage class="stage" [class.grid]="showGrid" [class.closable]="nearFirst" [class.locked]="zoneLocked"
-               (pointerdown)="onStagePointerDown()" (pointermove)="onPointerMove($event)" (pointerleave)="onPointerLeave()"
-               (click)="onStageClick($event)">
-            <img [src]="imageUrl" alt="Khung hình camera" draggable="false" />
+               [class.zoomed]="zoom > 1" [class.pannable]="spaceHeld" [class.panning]="panning"
+               [style.--z]="zoom" [style.--pan-x]="panX + 'px'" [style.--pan-y]="panY + 'px'"
+               (pointerdown)="onStagePointerDown($event)" (mousedown)="onStageMouseDown($event)"
+               (wheel)="onWheel($event)" (contextmenu)="$event.preventDefault()"
+               (pointermove)="onPointerMove($event)" (pointerleave)="onPointerLeave()" (click)="onStageClick($event)">
+            <div class="frame">
+              <img [src]="imageUrl" alt="Khung hình camera" draggable="false"
+                   [style.transform]="'translate(' + panX + 'px, ' + panY + 'px) scale(' + zoom + ')'" />
+            </div>
 
             @for (s of [scanId]; track s) { <div class="scan"></div> }
 
             <svg class="overlay" [attr.viewBox]="'0 0 ' + w + ' ' + h" aria-hidden="true">
               <defs>
+                <!-- cắt vùng / đường vẽ theo khung nhìn khi phóng to (đỉnh không cắt: đỉnh sát mép ảnh vẫn bấm được) -->
+                <clipPath id="stage-clip">
+                  <rect x="0" y="0" [attr.width]="w" [attr.height]="h" />
+                </clipPath>
                 @for (d of zoneDefs; track d.key) {
                   <pattern [attr.id]="'hatch-' + d.key" width="9" height="9" patternUnits="userSpaceOnUse"
                            patternTransform="rotate(45)">
@@ -97,10 +121,11 @@
                 </filter>
               </defs>
 
+              <g clip-path="url(#stage-clip)">
               <!-- đường gióng theo con trỏ -->
               @if (cursor) {
-                <line class="guide" [attr.x1]="0" [attr.y1]="cursor.y * h" [attr.x2]="w" [attr.y2]="cursor.y * h" />
-                <line class="guide" [attr.x1]="cursor.x * w" [attr.y1]="0" [attr.x2]="cursor.x * w" [attr.y2]="h" />
+                <line class="guide" [attr.x1]="0" [attr.y1]="sy(cursor.y)" [attr.x2]="w" [attr.y2]="sy(cursor.y)" />
+                <line class="guide" [attr.x1]="sx(cursor.x)" [attr.y1]="0" [attr.x2]="sx(cursor.x)" [attr.y2]="h" />
               }
 
               <!-- các vùng: vùng đang vẽ nằm trên cùng -->
@@ -132,41 +157,50 @@
                 <line class="rubber" [attr.x1]="r.x1" [attr.y1]="r.y1" [attr.x2]="r.x2" [attr.y2]="r.y2"
                       [attr.stroke]="def(active).color" />
               }
+              </g>
 
-              <!-- đỉnh: chỉ vùng đang chọn nhận chuột — kéo để chỉnh, bấm đúp để xóa, bấm điểm đầu để khép -->
+              <!-- đỉnh: chỉ vùng đang chọn nhận chuột — kéo để chỉnh, bấm đúp để xóa, bấm điểm đầu để khép.
+                   Đang phóng to: đỉnh nằm ngoài khung nhìn thì ẩn. -->
               @for (d of zoneDefs; track d.key) {
                 @for (p of zones[d.key]; track $index; let i = $index) {
-                  <g class="vertex" [class.current]="d.key === active" [class.locked]="d.key !== active"
-                     [class.first]="drawing && d.key === active && i === 0"
-                     [attr.transform]="'translate(' + p[0] * w + ' ' + p[1] * h + ')'"
-                     (pointerdown)="onVertexDown($event, i)" (dblclick)="onVertexDblClick($event, i)">
-                    @if (drawing && d.key === active && i === 0 && zones[d.key].length >= 3) {
-                      <circle class="ring" r="11" [attr.stroke]="d.color" />
-                    }
-                    <circle class="hit" r="11" />
-                    <circle class="dot" [attr.r]="d.key === active ? 5 : 3.5" [attr.stroke]="d.color" />
-                  </g>
+                  @let s = px(p);
+                  @if (onStage(s, viewMargin)) {
+                    <g class="vertex" [class.current]="d.key === active" [class.locked]="d.key !== active"
+                       [class.first]="drawing && d.key === active && i === 0"
+                       [attr.transform]="'translate(' + s.x + ' ' + s.y + ')'"
+                       (pointerdown)="onVertexDown($event, i)" (dblclick)="onVertexDblClick($event, i)">
+                      @if (drawing && d.key === active && i === 0 && zones[d.key].length >= 3) {
+                        <circle class="ring" r="11" [attr.stroke]="d.color" />
+                      }
+                      <circle class="hit" r="11" />
+                      <circle class="dot" [attr.r]="d.key === active ? 5 : 3.5" [attr.stroke]="d.color" />
+                    </g>
+                  }
                 }
               }
             </svg>
 
-            <!-- nhãn vùng -->
+            <!-- nhãn vùng (ẩn khi tâm vùng nằm ngoài khung nhìn lúc phóng to) -->
             @for (d of zoneDefs; track d.key) {
               @if (zones[d.key].length >= 3) {
                 @let c = centroid(d.key);
-                <span class="zone-tag" [class.dim]="d.key !== active" [style.left.%]="c.x" [style.top.%]="c.y"
-                      [style.--zone]="d.color">
-                  <i class="bi" [ngClass]="d.icon"></i>{{ d.label }}
-                </span>
+                @if (onStage(c)) {
+                  <span class="zone-tag" [class.dim]="d.key !== active" [style.left.px]="c.x" [style.top.px]="c.y"
+                        [style.--zone]="d.color">
+                    <i class="bi" [ngClass]="d.icon"></i>{{ d.label }}
+                  </span>
+                }
               }
             }
 
             <!-- tọa độ con trỏ -->
-            @if (cursor) {
-              <span class="readout mono" [class.flip-x]="cursor.x > 0.78" [class.flip-y]="cursor.y > 0.85"
-                    [style.left.%]="cursor.x * 100" [style.top.%]="cursor.y * 100">
+            @if (cursor && !panning) {
+              @let cx = sx(cursor.x);
+              @let cy = sy(cursor.y);
+              <span class="readout mono" [class.flip-x]="cx > w * 0.78" [class.flip-y]="cy > h * 0.85"
+                    [style.left.px]="cx" [style.top.px]="cy">
                 <span>X {{ cursor.x.toFixed(3) }}</span><span>Y {{ cursor.y.toFixed(3) }}</span>
-                <em>{{ nearFirst ? 'Bấm để khép vùng' : zoneLocked ? 'Vùng đã khép · kéo đỉnh để chỉnh' : 'Bấm để đặt điểm' }}</em>
+                <em>{{ spaceHeld ? 'Kéo để di chuyển ảnh' : nearFirst ? 'Bấm để khép vùng' : zoneLocked ? 'Vùng đã khép · kéo đỉnh để chỉnh' : 'Bấm để đặt điểm' }}</em>
               </span>
             }
 
@@ -191,6 +225,8 @@
         <span><kbd>Ctrl</kbd>+<kbd>Z</kbd> bỏ điểm</span>
         <span><kbd>Enter</kbd> vùng tiếp</span>
         <span><kbd>G</kbd> lưới</span>
+        <span>Lăn chuột / <kbd>+</kbd> <kbd>-</kbd> phóng to · <kbd>0</kbd> vừa khung</span>
+        <span>Giữ <kbd>Space</kbd> hoặc chuột phải rồi kéo để di chuyển ảnh</span>
         <span>Kéo đỉnh để chỉnh · bấm đúp đỉnh để xóa · bấm điểm đầu để khép</span>
       </div>
     </section>

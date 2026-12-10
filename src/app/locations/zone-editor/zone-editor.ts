@@ -31,6 +31,12 @@ const MAX_TURN_GAP = 0.02;
 // Vùng rẽ được ƯU TIÊN hơn vùng Đi thẳng (utils/traffic_violation.py) nên 2 loại này được phép chồng lên nhau.
 const MAY_OVERLAP = new Set(['straight-left', 'straight-right', 'left-straight', 'right-straight']);
 
+const MAX_ZOOM = 8;             // phóng to tối đa 800%
+const ZOOM_STEP = 1.5;          // mỗi lần bấm nút / phím +, -
+// Đang phóng to, đỉnh nằm ngoài khung nhìn thì ẩn (tránh đỉnh "lơ lửng" ở lề quanh ảnh). Chừa 2 px cho đỉnh nằm
+// đúng mép ảnh (sai số làm tròn) — vẫn hiện và bấm được như khi không phóng to.
+const VIEW_MARGIN_PX = 2;
+
 type Pt = { x: number; y: number };
 
 /**
@@ -39,6 +45,8 @@ type Pt = { x: number; y: number };
  * với ảnh nền lấy từ chính video người dùng vừa chọn.
  * Điểm lưu theo tỉ lệ 0..1 của khung hình; SVG vẽ theo pixel màn hình (đo bằng ResizeObserver) để
  * nét, đỉnh và nét đứt có kích thước cố định ở mọi cỡ màn hình.
+ * Phóng to: chỉ ảnh nền được scale bằng CSS; điểm được quy đổi tỉ lệ -> màn hình qua sx()/sy() nên nét vẽ, đỉnh,
+ * nhãn vẫn giữ kích thước cố định ở mọi mức phóng to.
  */
 @Component({
   selector: 'app-zone-editor',
@@ -88,6 +96,16 @@ export class ZoneEditor implements OnInit, OnDestroy {
   w = 0;
   h = 0;
   cursor: Pt | null = null;       // tỉ lệ 0..1
+  /** Mức phóng to (1 = vừa khung) và độ dời của ảnh so với góc trên trái khung vẽ (px màn hình, <= 0). */
+  zoom = 1;
+  panX = 0;
+  panY = 0;
+  readonly maxZoom = MAX_ZOOM;
+  readonly zoomStep = ZOOM_STEP;
+  readonly viewMargin = VIEW_MARGIN_PX;
+  /** Đang giữ phím Space trên ảnh đã phóng to -> kéo chuột trái để di chuyển ảnh thay vì đặt điểm. */
+  spaceHeld = false;
+  private pan: { x: number; y: number; panX: number; panY: number } | null = null;
   private drag: { key: ZoneName; index: number; moved: boolean } | null = null;
   private suppressClick = false;  // bấm / kéo đỉnh xong trình duyệt vẫn phát "click" lên khung vẽ -> bỏ qua
   private resizeObserver?: ResizeObserver;
@@ -97,8 +115,15 @@ export class ZoneEditor implements OnInit, OnDestroy {
     this.resizeObserver?.disconnect();
     if (!ref) return;
     this.resizeObserver = new ResizeObserver(([entry]) => {
-      this.w = entry.contentRect.width;
-      this.h = entry.contentRect.height;
+      const { width, height } = entry.contentRect;
+      // Khung vẽ đổi cỡ (thu nhỏ cửa sổ...) -> giữ nguyên phần ảnh đang xem
+      if (this.w && this.h) {
+        this.panX *= width / this.w;
+        this.panY *= height / this.h;
+      }
+      this.w = width;
+      this.h = height;
+      this.setPan(this.panX, this.panY);
       this.cdr.markForCheck();
     });
     this.resizeObserver.observe(ref.nativeElement);
@@ -236,7 +261,73 @@ export class ZoneEditor implements OnInit, OnDestroy {
     if (this.imageUrl) URL.revokeObjectURL(this.imageUrl);
     this.imageUrl = url;
     this.scanId++;
+    this.resetZoom();
     this.cdr.markForCheck();
+  }
+
+  // ───────────── phóng to / di chuyển ảnh ─────────────
+  get zoomPercent(): number {
+    return Math.round(this.zoom * 100);
+  }
+
+  /** Phóng to quanh điểm (sx, sy) trên khung vẽ (px): điểm ảnh nằm dưới điểm đó đứng yên. */
+  private zoomAt(target: number, sx: number, sy: number): void {
+    let z = Math.min(MAX_ZOOM, Math.max(1, target));
+    if (z < 1.02) z = 1;
+    if (z === this.zoom) return;
+    const ix = (sx - this.panX) / this.zoom;
+    const iy = (sy - this.panY) / this.zoom;
+    this.zoom = z;
+    this.setPan(sx - ix * z, sy - iy * z);
+  }
+
+  /** Nút / phím +, -: phóng quanh con trỏ nếu chuột đang ở trên ảnh, không thì quanh tâm khung. */
+  zoomBy(factor: number): void {
+    const c = this.cursor;
+    this.zoomAt(this.zoom * factor, c ? this.sx(c.x) : this.w / 2, c ? this.sy(c.y) : this.h / 2);
+  }
+
+  resetZoom(): void {
+    this.zoom = 1;
+    this.panX = 0;
+    this.panY = 0;
+    this.pan = null;
+    this.spaceHeld = false;
+  }
+
+  /** Ảnh luôn phủ kín khung vẽ: không kéo được ra ngoài mép. */
+  private setPan(x: number, y: number): void {
+    this.panX = Math.min(0, Math.max(this.w - this.w * this.zoom, x));
+    this.panY = Math.min(0, Math.max(this.h - this.h * this.zoom, y));
+  }
+
+  /** Lăn chuột trên ảnh = phóng to / thu nhỏ quanh con trỏ (kể cả chụm 2 ngón trên touchpad). */
+  onWheel(e: WheelEvent): void {
+    e.preventDefault();
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rect.height : 1;   // dòng / trang -> px
+    this.zoomAt(this.zoom * Math.exp(-e.deltaY * unit * 0.002), e.clientX - rect.left, e.clientY - rect.top);
+  }
+
+  /**
+   * Nhấn chuột xuống khung vẽ (nhấn lên đỉnh bằng chuột trái thì onVertexDown chặn lan truyền, không tới đây).
+   * 1. Xoá cờ chặn click còn sót: kéo đỉnh rồi thả chuột NGOÀI khung vẽ thì click không về khung vẽ để tự xoá cờ,
+   *    lần bấm đặt điểm kế tiếp sẽ bị nuốt mất.
+   * 2. Kéo bằng chuột giữa / chuột phải, hoặc giữ Space + chuột trái -> di chuyển ảnh đang phóng to.
+   */
+  onStagePointerDown(e: PointerEvent): void {
+    this.suppressClick = false;
+    const wantPan = e.button === 1 || e.button === 2 || (e.button === 0 && this.spaceHeld);
+    if (!wantPan || this.zoom <= 1) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    this.pan = { x: e.clientX, y: e.clientY, panX: this.panX, panY: this.panY };
+    if (e.button === 0) this.suppressClick = true;   // thả chuột trái sau khi kéo không đặt điểm
+  }
+
+  /** Chặn biểu tượng cuộn tự động của Windows khi bấm chuột giữa. */
+  onStageMouseDown(e: MouseEvent): void {
+    if (e.button === 1) e.preventDefault();
   }
 
   // ───────────── chọn vùng / phím tắt ─────────────
@@ -262,11 +353,35 @@ export class ZoneEditor implements OnInit, OnDestroy {
       this.nextZone();
     } else if (e.key.toLowerCase() === 'g') {
       this.showGrid = !this.showGrid;
+    } else if (e.key === '+' || e.key === '=') {
+      this.zoomBy(ZOOM_STEP);
+    } else if (e.key === '-') {
+      this.zoomBy(1 / ZOOM_STEP);
+    } else if (e.key === '0') {
+      this.resetZoom();
+    } else if (e.key === ' ' && this.zoom > 1 && this.cursor) {
+      // Chỉ khi chuột đang ở trên ảnh: Space ở chỗ khác vẫn cuộn trang / bấm nút như bình thường
+      this.spaceHeld = true;
     } else {
       return;
     }
     e.preventDefault();
     this.cdr.markForCheck();
+  }
+
+  @HostListener('document:keyup', ['$event'])
+  onKeyUp(e: KeyboardEvent): void {
+    if (e.key !== ' ' || !this.spaceHeld) return;
+    e.preventDefault();             // không để Space "bấm" nút đang được focus
+    this.spaceHeld = false;
+    this.cdr.markForCheck();
+  }
+
+  /** Chuyển cửa sổ khi đang giữ Space: không nhận được keyup -> bỏ trạng thái giữ. */
+  @HostListener('window:blur')
+  onWindowBlur(): void {
+    this.spaceHeld = false;
+    this.pan = null;
   }
 
   /** Sang vùng chưa vẽ xong tiếp theo. */
@@ -282,13 +397,21 @@ export class ZoneEditor implements OnInit, OnDestroy {
   }
 
   // ───────────── vẽ bằng chuột ─────────────
+  /** Vị trí chuột -> tọa độ tỉ lệ 0..1 trên ẢNH (đã tính mức phóng to và độ dời). */
   private toNorm(e: PointerEvent | MouseEvent): Pt {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const clamp = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 10000) / 10000;
-    return { x: clamp((e.clientX - rect.left) / rect.width), y: clamp((e.clientY - rect.top) / rect.height) };
+    return {
+      x: clamp((e.clientX - rect.left - this.panX) / (rect.width * this.zoom)),
+      y: clamp((e.clientY - rect.top - this.panY) / (rect.height * this.zoom)),
+    };
   }
 
   onPointerMove(e: PointerEvent): void {
+    if (this.pan) {
+      this.setPan(this.pan.panX + e.clientX - this.pan.x, this.pan.panY + e.clientY - this.pan.y);
+      return;
+    }
     this.cursor = this.toNorm(e);
     if (this.drag) {
       const pts = [...this.zones[this.drag.key]];
@@ -299,14 +422,15 @@ export class ZoneEditor implements OnInit, OnDestroy {
   }
 
   onPointerLeave(): void {
-    if (!this.drag) this.cursor = null;
+    if (!this.drag && !this.pan) this.cursor = null;
   }
 
   /** Chỉ đỉnh của vùng ĐANG CHỌN nhận chuột (template); vùng khác muốn sửa thì chọn vùng đó trước.
    *  Tránh lỗi đặt điểm sát đỉnh của vùng bên cạnh thì bị "cướp" sang kéo vùng kia. */
   onVertexDown(e: PointerEvent, index: number): void {
+    // Chuột giữa / phải / Space + chuột trái: để khung vẽ nhận (di chuyển ảnh), không kéo đỉnh
+    if (e.button !== 0 || this.spaceHeld) return;
     e.stopPropagation();
-    if (e.button !== 0) return;
     this.suppressClick = true;
     // Bấm điểm đầu của vùng đang vẽ (đủ 3 điểm, chưa khép) = khép vùng
     if (this.drawing && index === 0 && this.zones[this.active].length >= 3 && e.detail < 2) {
@@ -320,6 +444,11 @@ export class ZoneEditor implements OnInit, OnDestroy {
   @HostListener('document:pointerup')
   onPointerUp(): void {
     this.drag = null;
+    this.pan = null;
+  }
+
+  get panning(): boolean {
+    return this.pan !== null;
   }
 
   onVertexDblClick(e: MouseEvent, index: number): void {
@@ -346,19 +475,12 @@ export class ZoneEditor implements OnInit, OnDestroy {
     return ZONE_DEFS.some((d) => this.zones[d.key].length > 0);
   }
 
-  /** Nhấn chuột xuống chỗ trống của khung vẽ (nhấn lên đỉnh thì onVertexDown chặn lan truyền, không tới đây).
-   *  Xoá cờ chặn click còn sót: kéo đỉnh rồi thả chuột NGOÀI khung vẽ thì click không về khung vẽ để tự xoá cờ,
-   *  lần bấm đặt điểm kế tiếp sẽ bị nuốt mất. */
-  onStagePointerDown(): void {
-    this.suppressClick = false;
-  }
-
   onStageClick(e: MouseEvent): void {
     if (this.suppressClick) {
       this.suppressClick = false;
       return;
     }
-    if (e.button !== 0 || this.zoneLocked) return;
+    if (e.button !== 0 || this.zoneLocked || this.spaceHeld) return;
     const p = this.toNorm(e);
     if (this.nearFirst) {
       this.closeZone();
@@ -378,8 +500,8 @@ export class ZoneEditor implements OnInit, OnDestroy {
   get nearFirst(): boolean {
     const pts = this.zones[this.active];
     if (!this.cursor || !this.drawing || pts.length < 3) return false;
-    const dx = (pts[0][0] - this.cursor.x) * this.w;
-    const dy = (pts[0][1] - this.cursor.y) * this.h;
+    const dx = (pts[0][0] - this.cursor.x) * this.w * this.zoom;
+    const dy = (pts[0][1] - this.cursor.y) * this.h * this.zoom;
     return Math.hypot(dx, dy) <= CLOSE_RADIUS_PX;
   }
 
@@ -405,37 +527,52 @@ export class ZoneEditor implements OnInit, OnDestroy {
     this.drawing = false;
   }
 
-  // ───────────── dữ liệu cho template (pixel màn hình) ─────────────
+  // ───────────── dữ liệu cho template (pixel màn hình, đã tính phóng to) ─────────────
+  /** Tọa độ tỉ lệ trên ảnh -> px trên khung vẽ. */
+  sx(x: number): number {
+    return x * this.w * this.zoom + this.panX;
+  }
+
+  sy(y: number): number {
+    return y * this.h * this.zoom + this.panY;
+  }
+
   px(p: ZonePoint): Pt {
-    return { x: p[0] * this.w, y: p[1] * this.h };
+    return { x: this.sx(p[0]), y: this.sy(p[1]) };
+  }
+
+  /** Điểm (px màn hình) nằm trong khung vẽ, cho phép lố ra ngoài mép `margin` px. */
+  onStage(p: Pt, margin = 0): boolean {
+    return p.x >= -margin && p.x <= this.w + margin && p.y >= -margin && p.y <= this.h + margin;
   }
 
   path(key: ZoneName): string {
-    return this.zones[key].map((p) => `${p[0] * this.w},${p[1] * this.h}`).join(' ');
+    return this.zones[key].map((p) => `${this.sx(p[0])},${this.sy(p[1])}`).join(' ');
   }
 
   /** Đường "dây thun" từ điểm cuối tới con trỏ. */
   get rubber(): { x1: number; y1: number; x2: number; y2: number } | null {
     const pts = this.zones[this.active];
-    if (!this.cursor || !pts.length || this.drag || this.zoneLocked) return null;
+    if (!this.cursor || !pts.length || this.drag || this.zoneLocked || this.spaceHeld) return null;
     const last = this.px(pts[pts.length - 1]);
-    return { x1: last.x, y1: last.y, x2: this.cursor.x * this.w, y2: this.cursor.y * this.h };
+    return { x1: last.x, y1: last.y, x2: this.sx(this.cursor.x), y2: this.sy(this.cursor.y) };
   }
 
   /** Đường khép tạm từ con trỏ về điểm đầu. */
   get closing(): { x1: number; y1: number; x2: number; y2: number } | null {
     const pts = this.zones[this.active];
-    if (!this.cursor || pts.length < 2 || this.drag || this.zoneLocked) return null;
+    if (!this.cursor || pts.length < 2 || this.drag || this.zoneLocked || this.spaceHeld) return null;
     const first = this.px(pts[0]);
-    return { x1: this.cursor.x * this.w, y1: this.cursor.y * this.h, x2: first.x, y2: first.y };
+    return { x1: this.sx(this.cursor.x), y1: this.sy(this.cursor.y), x2: first.x, y2: first.y };
   }
 
+  /** Tâm vùng (px màn hình) để đặt nhãn. */
   centroid(key: ZoneName): Pt {
     const pts = this.zones[key];
-    return {
-      x: (pts.reduce((s, p) => s + p[0], 0) / pts.length) * 100,
-      y: (pts.reduce((s, p) => s + p[1], 0) / pts.length) * 100,
-    };
+    return this.px([
+      pts.reduce((s, p) => s + p[0], 0) / pts.length,
+      pts.reduce((s, p) => s + p[1], 0) / pts.length,
+    ]);
   }
 
   /** Diện tích vùng, % khung hình (công thức shoelace trên tọa độ tỉ lệ). */

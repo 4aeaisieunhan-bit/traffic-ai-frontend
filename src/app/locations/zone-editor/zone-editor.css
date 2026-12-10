@@ -106,6 +106,18 @@
   flex: 1;
 }
 
+.zoom-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.zoom-level {
+  min-width: 56px;
+  justify-content: center;
+  font-size: 12px;
+}
+
 .source-chip {
   display: inline-flex;
   align-items: center;
@@ -214,16 +226,35 @@
   cursor: default;
 }
 
+/* giữ Space trên ảnh đã phóng to: kéo để di chuyển ảnh */
+.stage.pannable,
+.stage.pannable .vertex {
+  cursor: grab;
+}
+
+.stage.panning,
+.stage.panning .vertex {
+  cursor: grabbing;
+}
+
+/* khung cắt ảnh: ảnh phóng to (transform) không tràn ra ngoài khung vẽ */
+.frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
 .stage img {
   width: 100%;
   height: auto;
   display: block;
-  border-radius: 4px;
+  transform-origin: 0 0;
   filter: saturate(0.85) brightness(0.92);
 }
 
-/* lưới căn chỉnh: 10 ô mỗi chiều = bước 0.1 tọa độ */
-.stage.grid::before {
+/* lưới căn chỉnh: 10 ô mỗi chiều = bước 0.1 tọa độ; phóng to / di chuyển cùng ảnh (--z, --pan-x, --pan-y).
+   Đặt trên .frame (sau ảnh) để nằm trên ảnh nhưng dưới các vùng vẽ. */
+.stage.grid .frame::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -231,8 +262,8 @@
   background-image:
     linear-gradient(to right, rgba(122, 162, 247, 0.16) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(122, 162, 247, 0.16) 1px, transparent 1px);
-  background-size: 10% 10%;
-  border-radius: 4px;
+  background-size: calc(10% * var(--z, 1)) calc(10% * var(--z, 1));
+  background-position: var(--pan-x, 0) var(--pan-y, 0);
 }
 
 /* tia quét chạy 1 lần khi có ảnh nền mới */
